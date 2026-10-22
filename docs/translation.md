@@ -122,6 +122,14 @@ Namespaces go through `wasm:js/global/<NS>` the same way. WIT can't name an inte
 
 This layout assumes wit-component prunes unused instance exports, so a component only links against what it uses. That matters because a resource import whose constructor is missing is a LinkError. This happens for `[SecureContext]` interfaces in insecure contexts, and for interfaces a browser hasn't shipped.
 
+## Feature gates
+
+Each extension the output relies on can be turned off with `--features`. With `--features none` the output is valid WIT today, which keeps it checkable with wit-parser and wasmparser. `get`/`set` and `@external-id` count as base. When a proposal lands, its gate is turned on alone to see what it adds.
+
+Each gate has a fallback:
+- `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no upcasts, so an `element` can't be passed where a `borrow<node>` is expected.
+- Extensions without a faithful fallback drop the members that need them, with a diagnostic.
+
 ## Names
 
 The JS-API maps labels to JS names with `CamelCase` (members) and `PascalCase` (types). The generator needs the inverse.
