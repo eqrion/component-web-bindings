@@ -1,0 +1,86 @@
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use clap::Parser;
+
+use webidl_wit::parse::Source;
+
+/// Generate WIT for the web platform from WebIDL.
+#[derive(Parser)]
+struct Args {
+    /// WebIDL files, or directories of `.idl`/`.webidl` files.
+    #[arg(required = true)]
+    inputs: Vec<PathBuf>,
+    /// The `[Global]` interface to target.
+    #[arg(long, default_value = "Window")]
+    global: String,
+    /// Where to write the WIT. Defaults to stdout.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Print every diagnostic, not just the summary.
+    #[arg(short, long)]
+    verbose: bool,
+    /// Omit resource parents, so today's wit-parser can validate the output.
+    #[arg(long)]
+    no_subtyping: bool,
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    let mut paths = Vec::new();
+    for input in &args.inputs {
+        if input.is_dir() {
+            for entry in
+                std::fs::read_dir(input).with_context(|| format!("reading {}", input.display()))?
+            {
+                let path = entry?.path();
+                if path
+                    .extension()
+                    .is_some_and(|e| e == "idl" || e == "webidl")
+                {
+                    paths.push(path);
+                }
+            }
+        } else {
+            paths.push(input.clone());
+        }
+    }
+    paths.sort();
+    let sources = paths
+        .iter()
+        .map(|p| {
+            let text =
+                std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+            Ok(Source {
+                name: p.display().to_string(),
+                text,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    let output = webidl_wit::generate(&sources, &args.global);
+    let diags = &output.diagnostics;
+    for d in &diags.0 {
+        if args.verbose || d.severity == webidl_wit::diag::Severity::Error {
+            eprintln!("{d}");
+        }
+    }
+    for ((severity, kind), count) in diags.summary() {
+        eprintln!("{count:6} {severity:?} {kind}");
+    }
+    let Some(mut package) = output.package else {
+        bail!("generation failed")
+    };
+    if args.no_subtyping {
+        package.strip_subtyping();
+    }
+    match &args.output {
+        Some(path) => std::fs::write(path, package.to_string())
+            .with_context(|| format!("writing {}", path.display()))?,
+        None => print!("{package}"),
+    }
+    if diags.has_errors() {
+        bail!("generation had errors");
+    }
+    Ok(())
+}

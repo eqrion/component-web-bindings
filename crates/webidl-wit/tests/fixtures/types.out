@@ -1,0 +1,32 @@
+// warning[optional-nullable] Types.nullable(c): an explicit null can't be passed
+// dropped[record-param] Types.recordParam: `record<K, V>` params read an empty object (JS-API gap)
+// dropped[buffer] Types.bufferResult: returned `ArrayBufferView` needs the buffer resource form
+package wasm:js;
+
+interface global {
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource types {
+    primitives: func(a: bool, b: s8, c: u8, d: s16, e: u16, f: s32, g: u32, h: f64, i: f64, j: f32, k: f64, l: s64) -> result<_, error>;
+    strings: func(a: string, b: string, c: string) -> result<_, error>;
+    nullable: func(a: option<string>, b: option<string>, c: option<string>) -> result<option<string>, error>;
+    sequences: func(a: list<string>, b: list<borrow<types>>) -> result<list<s32>, error>;
+    time-stamp: get() -> f64;
+    record-result: get() -> map<string, s32>;
+    typed-arrays: func(a: list<u8>, b: list<s64>) -> result<list<f32>, error>;
+    buffers: func(a: list<u8>, b: list<u8>) -> result<_, error>;
+    resources: func(a: borrow<types>, b: option<borrow<types>>, c: list<borrow<types>>) -> result<_, error>;
+  }
+  resource window;
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

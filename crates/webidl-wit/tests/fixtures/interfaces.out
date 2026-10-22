@@ -1,0 +1,47 @@
+// dropped[no-interface-object] NoObject: a resource import needs an interface object
+// dropped[anonymous-special] Node.<anonymous>: anonymous special operations are skipped
+// warning[unforgeable] Node.isTrusted: [LegacyUnforgeable] members aren't on the prototype
+// dropped[iterable] URL.<iterable>: iterable, maplike and setlike aren't supported yet
+// dropped[not-exposed] UsesWorkerOnly.get: `WorkerOnly` isn't exposed to this global
+package wasm:js;
+
+interface global {
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource event-target {
+    constructor() -> result<event-target, error>;
+  }
+  resource node: event-target {
+    parent-node: get() -> option<node>;
+    link: get() -> option<node>;
+    link: set(value: option<node>) -> result<_, error>;
+    append-child: func(node: borrow<node>) -> result<node, error>;
+    item: func(index: u32) -> result<option<node>, error>;
+    create: static func() -> result<node, error>;
+    counter: static get() -> s32;
+    counter: static set(value: s32) -> result<_, error>;
+    to-string: func() -> string;
+    is-trusted: get() -> bool;
+    from-partial: get() -> string;
+    exposed-partial: get() -> string;
+    child-element-count: get() -> u32;
+  }
+  resource URL {
+    href: get() -> string;
+    href: set(value: string) -> result<_, error>;
+    to-string: func() -> string;
+  }
+  resource uses-worker-only;
+  resource window;
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

@@ -1,0 +1,44 @@
+// dropped[empty-dictionary] Dictionaries.middleEmpty: dictionary `Empty` has no representable fields
+// warning[optional-nullable] NullableDefault.value: an explicit null can't be passed
+// dropped[recursive-dictionary] Recursive.children: WIT records can't be recursive
+package wasm:js;
+
+interface global {
+  resource abort-signal;
+  resource dictionaries {
+    listen: func(options: option<add-event-listener-options>) -> result<_, error>;
+    get: func(input: returned) -> result<returned, error>;
+    recursive: func(r: recursive) -> result<_, error>;
+    trailing-empty: func(a: s32) -> result<_, error>;
+    nullable-default: func(d: nullable-default) -> result<_, error>;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource window;
+  record add-event-listener-options {
+    capture: option<bool>,
+    passive: option<bool>,
+    signal: option<borrow<abort-signal>>,
+  }
+  record nullable-default {
+    value: option<string>,
+  }
+  record recursive {
+    name: option<string>,
+  }
+  record returned {
+    name: string,
+    signal: option<abort-signal>,
+  }
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

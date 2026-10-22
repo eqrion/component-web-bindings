@@ -1,0 +1,51 @@
+// warning[unforgeable] Window.document: [LegacyUnforgeable] members aren't on the prototype
+// dropped[name-conflict] Window.window: `window` conflicts with another name
+package wasm:js;
+
+interface global {
+  resource document {
+    title: get() -> string;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource window {
+    document: get() -> document;
+    name: get() -> string;
+    name: set(value: string) -> result<_, error>;
+    alert: func(message: string) -> result<_, error>;
+    btoa: func(data: string) -> result<string, error>;
+  }
+}
+
+interface scope {
+  use global.{document as document-type, error, window as window-type};
+  window: get() -> window-type;
+  document: get() -> document-type;
+  name: get() -> string;
+  name: set(value: string) -> result<_, error>;
+  alert: func(message: string) -> result<_, error>;
+  btoa: func(data: string) -> result<string, error>;
+}
+
+interface CSS {
+  use global.{document, error};
+  escape: func(ident: string) -> result<string, error>;
+  doc: get() -> document;
+}
+
+interface console {
+  use global.{error};
+  clear: func() -> result<_, error>;
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+  @external-id("wasm:js/global/CSS")
+  import CSS: CSS;
+  @external-id("wasm:js/global/console")
+  import console: console;
+}

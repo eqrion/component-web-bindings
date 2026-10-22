@@ -1,0 +1,41 @@
+// dropped[field-name] BiquadFilterOptions.Q: the field name doesn't round-trip through CamelCase
+package wasm:js;
+
+interface global {
+  resource biquad-filter-node {
+    constructor(options: option<biquad-filter-options>) -> result<biquad-filter-node, error>;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource keywords {
+    %type: get() -> string;
+    %type: set(value: string) -> result<_, error>;
+    %use: func(%from: string) -> result<_, error>;
+  }
+  resource web-GL2-rendering-context {
+    bind-buffer: func(target: u32) -> result<_, error>;
+  }
+  resource window;
+  /// const COLOR_BUFFER_BIT = 0x00004000
+  resource XML-http-request {
+    inner-HTML: get() -> string;
+    inner-HTML: set(value: string) -> result<_, error>;
+    @external-id("URL")
+    url: get() -> string;
+    tex-image2-D: func(level: s32) -> result<_, error>;
+  }
+  record biquad-filter-options {
+    frequency: option<f32>,
+  }
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

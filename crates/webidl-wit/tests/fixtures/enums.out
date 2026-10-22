@@ -1,0 +1,30 @@
+package wasm:js;
+
+interface global {
+  resource enums {
+    set: func(a: param-only, b: bad-labels) -> result<_, error>;
+    state: get() -> returned;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource window;
+  /// One of "", "2d", "text/html".
+  type bad-labels = string;
+  enum param-only {
+    same-origin,
+    rgba8unorm-srgb,
+  }
+  /// One of "visible", "hidden".
+  type returned = string;
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}
