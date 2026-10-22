@@ -33,7 +33,7 @@ fn snapshot(idl: &str) -> String {
         features,
     );
     let mut out = String::new();
-    for d in &output.diagnostics.0 {
+    for d in output.diagnostics.iter() {
         out.push_str(&format!("// {d}\n"));
     }
     if let Some(package) = output.package {

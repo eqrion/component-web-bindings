@@ -62,7 +62,7 @@ fn main() -> Result<()> {
 
     let output = webidl_wit::generate(&sources, &args.global, args.features);
     let diags = &output.diagnostics;
-    for d in &diags.0 {
+    for d in diags.iter() {
         if args.verbose || d.severity == webidl_wit::diag::Severity::Error {
             eprintln!("{d}");
         }
