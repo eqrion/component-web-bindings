@@ -8,11 +8,20 @@ pub struct Features {
     /// Resource subtyping (unposted). Without it, inherited members are copied
     /// into each resource and there are no upcasts.
     pub subtyping: bool,
+    /// `union` (component-model #724). Without it, only unions that collapse
+    /// to a single case are emitted.
+    pub unions: bool,
 }
 
 impl Features {
-    pub const ALL: Features = Features { subtyping: true };
-    pub const NONE: Features = Features { subtyping: false };
+    pub const ALL: Features = Features {
+        subtyping: true,
+        unions: true,
+    };
+    pub const NONE: Features = Features {
+        subtyping: false,
+        unions: false,
+    };
 }
 
 impl Default for Features {
@@ -35,6 +44,7 @@ impl FromStr for Features {
         for name in s.split(',').map(str::trim) {
             match name {
                 "subtyping" => features.subtyping = true,
+                "unions" => features.unions = true,
                 _ => return Err(format!("unknown feature `{name}`")),
             }
         }

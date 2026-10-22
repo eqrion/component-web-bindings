@@ -1,3 +1,4 @@
+// dropped[union] Unions.union: unions need the `unions` feature
 package wasm:js;
 
 interface global {
@@ -23,6 +24,9 @@ interface global {
     clone-node: func() -> result<node, error>;
     dispatch-event: func(event: borrow<event>) -> result<bool, error>;
     create: static func() -> result<event-target, error>;
+  }
+  resource unions {
+    collapses: func(a: list<u8>) -> result<_, error>;
   }
   resource window;
 }

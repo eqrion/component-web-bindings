@@ -83,17 +83,11 @@ pub enum TypeDef {
         ty: Type,
         docs: Vec<String>,
     },
-}
-
-impl TypeDef {
-    pub fn name(&self) -> &str {
-        match self {
-            TypeDef::Resource(r) => &r.name,
-            TypeDef::Record { name, .. }
-            | TypeDef::Enum { name, .. }
-            | TypeDef::Alias { name, .. } => name,
-        }
-    }
+    Union {
+        name: String,
+        cases: Vec<(String, Type)>,
+        docs: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -312,6 +306,18 @@ fn type_def(out: &mut String, t: &TypeDef) {
         TypeDef::Alias { name, ty, docs: d } => {
             docs(out, "  ", d);
             writeln!(out, "  type {} = {ty};", Id(name)).unwrap();
+        }
+        TypeDef::Union {
+            name,
+            cases,
+            docs: d,
+        } => {
+            docs(out, "  ", d);
+            writeln!(out, "  union {} {{", Id(name)).unwrap();
+            for (c, t) in cases {
+                writeln!(out, "    {}({t}),", Id(c)).unwrap();
+            }
+            writeln!(out, "  }}").unwrap();
         }
     }
 }

@@ -20,3 +20,11 @@ interface Element : Node {
   Element cloneNode();
   readonly attribute DOMString id;
 };
+
+typedef (ArrayBuffer or ArrayBufferView) BufferSource;
+
+[Exposed=Window]
+interface Unions {
+  undefined union((DOMString or long) a);
+  undefined collapses((BufferSource or Uint8Array) a);
+};

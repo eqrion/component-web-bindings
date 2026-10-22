@@ -1,0 +1,96 @@
+// dropped[union-conflict] Unions.resultConflict: returned union: `f64` is indistinguishable from `s64`
+// dropped[object] Unions.resultUnsupported: `object` needs the prelude resource
+// dropped[union-case] Unions.conflict: case dropped: `s32` is indistinguishable from `bool`
+// dropped[union-case] Unions.enumConflict: case dropped: `string` is indistinguishable from `mode`
+// dropped[union-case] Unions.droppedCase: case dropped: callback `EventListener` isn't supported yet
+// warning[union-lossy] Unions.resultLossy: `bool` is indistinguishable from `f64`, so it converts to `f64`
+package wasm:js;
+
+interface global {
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource event;
+  resource node;
+  resource request;
+  resource unions {
+    simple: func(a: string-or-s32) -> result<_, error>;
+    named: func(input: request-info) -> result<_, error>;
+    returned: func() -> result<request-info-own, error>;
+    options: func(options: option<options-or-bool>) -> result<_, error>;
+    nullable: func(a: option<node-or-string>) -> result<_, error>;
+    nested: func(a: string-or-s32-or-node) -> result<_, error>;
+    buffer: func(a: u8-list-or-string) -> result<_, error>;
+    sequence: func(a: string-list-or-string) -> result<_, error>;
+    field: func(w: with-union) -> result<_, error>;
+    conflict: func(a: bool) -> result<_, error>;
+    enum-conflict: func(a: mode) -> result<_, error>;
+    dropped-case: func(a: string) -> result<_, error>;
+    result-lossy: func() -> result<f64, error>;
+    with-undefined: func() -> result<option<event>, error>;
+    settable: get() -> node-or-string-own;
+    settable: set(value: node-or-string-own) -> result<_, error>;
+  }
+  resource window;
+  record options {
+    capture: option<bool>,
+  }
+  record with-union {
+    names: option<string-or-string-list>,
+  }
+  enum mode {
+    a,
+    b,
+  }
+  union node-or-string {
+    node(borrow<node>),
+    %string(string),
+  }
+  union node-or-string-own {
+    node(node),
+    %string(string),
+  }
+  union options-or-bool {
+    options(options),
+    %bool(bool),
+  }
+  union request-info {
+    request(borrow<request>),
+    %string(string),
+  }
+  union request-info-own {
+    request(request),
+    %string(string),
+  }
+  union string-list-or-string {
+    string-list(list<string>),
+    %string(string),
+  }
+  union string-or-s32 {
+    %string(string),
+    %s32(s32),
+  }
+  union string-or-s32-or-node {
+    %string(string),
+    %s32(s32),
+    node(borrow<node>),
+  }
+  union string-or-string-list {
+    %string(string),
+    string-list(list<string>),
+  }
+  union u8-list-or-string {
+    u8-list(list<u8>),
+    %string(string),
+  }
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

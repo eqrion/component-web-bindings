@@ -1,7 +1,12 @@
 //! Lowering resolved WebIDL definitions to the WIT model.
 
+mod unions;
+
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
+
+use unions::{BUFFER_TYPEDEFS, Note, is_union};
 
 use crate::diag::Diagnostics;
 use crate::features::Features;
@@ -62,6 +67,7 @@ enum Unsupported {
     Unknown(String),
     RecursiveDictionary(String),
     EmptyDictionary(String),
+    UnionConflict(String),
     Dictionary(String, Box<Unsupported>),
 }
 
@@ -83,6 +89,7 @@ impl Unsupported {
             Unsupported::Unknown(_) => "unknown-type",
             Unsupported::RecursiveDictionary(_) => "recursive-dictionary",
             Unsupported::EmptyDictionary(_) => "empty-dictionary",
+            Unsupported::UnionConflict(_) => "union-conflict",
         }
     }
 }
@@ -95,7 +102,8 @@ impl fmt::Display for Unsupported {
             Unsupported::Object => write!(f, "`object` needs the prelude resource"),
             Unsupported::Symbol => write!(f, "`symbol` is unsupported"),
             Unsupported::Promise => write!(f, "`Promise` isn't supported yet"),
-            Unsupported::Union => write!(f, "unions aren't supported yet"),
+            Unsupported::Union => write!(f, "unions need the `unions` feature"),
+            Unsupported::UnionConflict(c) => write!(f, "returned union: {c}"),
             Unsupported::Callback(n) => write!(f, "callback `{n}` isn't supported yet"),
             Unsupported::AsyncSequence => write!(f, "`async_sequence` is unsupported"),
             Unsupported::RecordParam => {
@@ -132,10 +140,15 @@ struct Lowered {
 
 struct Lower<'a> {
     defs: &'a Defs,
+    features: Features,
     global_names: Vec<String>,
     /// Emitted resources, by WebIDL name.
     resources: BTreeMap<String, Name>,
     error: String,
+    /// Union definitions by name, registered as types are lowered.
+    unions: RefCell<BTreeMap<String, Vec<(String, wit::Type)>>>,
+    /// Names that two structurally different unions lowered to.
+    union_conflicts: RefCell<BTreeSet<String>>,
 }
 
 pub fn lower(
@@ -158,9 +171,12 @@ pub fn lower(
     };
     let mut lower = Lower {
         defs,
+        features,
         global_names,
         resources: BTreeMap::new(),
         error: String::new(),
+        unions: RefCell::default(),
+        union_conflicts: RefCell::default(),
     };
     let mut global_scope = Scope::default();
     for (name, interface) in &defs.interfaces {
@@ -249,7 +265,7 @@ pub fn lower(
         };
         for l in &lowered {
             if global_scope.insert(member_item(&label.label, &l.func)) {
-                uses.mark_all(&lower, &l.marks);
+                lower.keep(&mut uses, l, diags);
                 resource.members.push(l.func.clone());
             } else {
                 diags.dropped(
@@ -306,7 +322,7 @@ pub fn lower(
                 _ => Item::Plain(&l.func.name),
             };
             if names.insert(item) {
-                uses.mark_all(&lower, &l.marks);
+                lower.keep(&mut uses, &l, diags);
                 interface.funcs.push(l.func);
             } else {
                 diags.dropped(
@@ -322,6 +338,39 @@ pub fn lower(
     uses.propagate(&lower);
     lower.dictionaries(&uses, &mut global_interface, &mut global_scope, diags);
     lower.enums(&uses, &mut global_interface, &mut global_scope, diags);
+
+    // Unions are registered while lowering, including for members that were
+    // later dropped, so only emit the referenced ones.
+    let mut referenced = BTreeSet::new();
+    let namespace_interfaces = namespaces.iter().map(|(_, i, _)| i);
+    for i in [&global_interface, &scope]
+        .into_iter()
+        .chain(namespace_interfaces)
+    {
+        interface_refs(i, &mut referenced);
+    }
+    for conflict in lower.union_conflicts.borrow().iter() {
+        diags.error(
+            "union-name",
+            conflict,
+            "two different unions lower to this name",
+        );
+    }
+    for (name, cases) in lower.referenced_unions(referenced) {
+        if !global_scope.insert(Item::Plain(&name)) {
+            diags.error(
+                "name-conflict",
+                &name,
+                format!("union `{name}` conflicts with another name"),
+            );
+            continue;
+        }
+        global_interface.types.push(wit::TypeDef::Union {
+            name,
+            cases,
+            docs: Vec::new(),
+        });
+    }
 
     let mut imports = vec![
         wit::WorldImport {
@@ -404,6 +453,34 @@ fn use_globals(interface: &mut wit::Interface, scope: &mut Scope) {
         interface: "global".into(),
         names,
     });
+}
+
+/// Every type name `interface` references.
+fn interface_refs(interface: &wit::Interface, out: &mut BTreeSet<String>) {
+    let func_refs = |f: &Func, out: &mut BTreeSet<String>| {
+        for t in f.params.iter().map(|(_, t)| t).chain(&f.result) {
+            referenced_types(t, out);
+        }
+    };
+    for f in &interface.funcs {
+        func_refs(f, out);
+    }
+    for t in &interface.types {
+        match t {
+            wit::TypeDef::Resource(r) => {
+                for f in &r.members {
+                    func_refs(f, out);
+                }
+            }
+            wit::TypeDef::Record { fields: types, .. }
+            | wit::TypeDef::Union { cases: types, .. } => {
+                for (_, t) in types {
+                    referenced_types(t, out);
+                }
+            }
+            wit::TypeDef::Enum { .. } | wit::TypeDef::Alias { .. } => {}
+        }
+    }
 }
 
 fn referenced_types(t: &wit::Type, out: &mut BTreeSet<String>) {
@@ -501,6 +578,11 @@ impl Uses {
                 self.mark(lower, t, pos)
             }
             T::Record(k, v) => self.mark(lower, k, pos) | self.mark(lower, v, pos),
+            // Cases a param union dropped don't mark anything.
+            T::Union(members) => members
+                .iter()
+                .filter(|m| lower.ty(m, pos).is_ok())
+                .fold(false, |changed, m| self.mark(lower, m, pos) | changed),
             T::Named(n) if lower.defs.dictionaries.contains_key(n) => {
                 self.dictionaries.entry(n.clone()).or_default().add(pos)
             }
@@ -576,6 +658,26 @@ impl Lower<'_> {
                     .interfaces
                     .get(parent)
                     .and_then(|i| i.parent.as_deref());
+            }
+        }
+    }
+
+    /// Records the dictionaries and enums a kept function uses, and reports
+    /// the cases its param unions dropped.
+    fn keep(&self, uses: &mut Uses, l: &Lowered, diags: &mut Diagnostics) {
+        uses.mark_all(self, &l.marks);
+        for (t, pos) in &l.marks {
+            self.report_unions(&l.item, t, *pos, diags);
+        }
+    }
+
+    fn report_unions(&self, item: &str, t: &idl::Type, pos: Pos, diags: &mut Diagnostics) {
+        let mut notes = Vec::new();
+        self.union_notes(t, pos, &mut notes);
+        for note in notes {
+            match note {
+                Note::Dropped(n) => diags.dropped("union-case", item, n),
+                Note::Lossy(n) => diags.warning("union-lossy", item, n),
             }
         }
     }
@@ -675,7 +777,7 @@ impl Lower<'_> {
                 Box::new(self.ty_in(v, pos, stack)?),
             ),
             T::Promise(_) => return Err(Unsupported::Promise),
-            T::Union(_) => return Err(Unsupported::Union),
+            T::Union(_) => self.union(t, None, pos, stack)?.ty,
             T::Nullable(t) => option(self.ty_in(t, pos, stack)?),
             T::Named(n) => self.named(n, pos, stack)?,
         })
@@ -689,7 +791,7 @@ impl Lower<'_> {
     ) -> Result<wit::Type, Unsupported> {
         let scalar = |t| Ok(wit::Type::List(Box::new(t)));
         match name {
-            "BufferSource" | "ArrayBufferView" | "AllowSharedBufferSource" => {
+            _ if BUFFER_TYPEDEFS.contains(&name) => {
                 return match pos {
                     Pos::Param => scalar(wit::Type::U8),
                     Pos::Result => Err(Unsupported::BufferResult(name.into())),
@@ -739,6 +841,9 @@ impl Lower<'_> {
             return Ok(wit::Type::Named(names::unobservable(name)));
         }
         if let Some(t) = self.defs.typedefs.get(name) {
+            if is_union(t) {
+                return Ok(self.union(t, Some(name), pos, stack)?.ty);
+            }
             return self.ty_in(t, pos, stack);
         }
         if self.defs.callbacks.contains_key(name)
@@ -1134,6 +1239,7 @@ impl Lower<'_> {
                         "an explicit null can't be passed",
                     );
                 }
+                self.report_unions(&item, &member.ty, pos, diags);
                 fields.push((field, if member.required { t } else { option(t) }));
             }
             if fields.is_empty() {

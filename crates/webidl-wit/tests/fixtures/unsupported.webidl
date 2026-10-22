@@ -5,7 +5,6 @@ interface Event {};
 
 [Exposed=Window]
 interface Unsupported {
-  undefined union((DOMString or long) a);
   undefined any(any a);
   undefined object(object a);
   Promise<undefined> promise();
