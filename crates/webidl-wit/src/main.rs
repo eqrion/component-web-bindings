@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 
+use webidl_wit::features::Features;
 use webidl_wit::parse::Source;
 
 /// Generate WIT for the web platform from WebIDL.
@@ -20,9 +21,10 @@ struct Args {
     /// Print every diagnostic, not just the summary.
     #[arg(short, long)]
     verbose: bool,
-    /// Omit resource parents, so today's wit-parser can validate the output.
-    #[arg(long)]
-    no_subtyping: bool,
+    /// Extensions to use: `all`, `none` (valid WIT today), or a
+    /// comma-separated list like `subtyping`.
+    #[arg(long, default_value = "all")]
+    features: Features,
 }
 
 fn main() -> Result<()> {
@@ -58,7 +60,7 @@ fn main() -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
 
-    let output = webidl_wit::generate(&sources, &args.global);
+    let output = webidl_wit::generate(&sources, &args.global, args.features);
     let diags = &output.diagnostics;
     for d in &diags.0 {
         if args.verbose || d.severity == webidl_wit::diag::Severity::Error {
@@ -68,12 +70,9 @@ fn main() -> Result<()> {
     for ((severity, kind), count) in diags.summary() {
         eprintln!("{count:6} {severity:?} {kind}");
     }
-    let Some(mut package) = output.package else {
+    let Some(package) = output.package else {
         bail!("generation failed")
     };
-    if args.no_subtyping {
-        package.strip_subtyping();
-    }
     match &args.output {
         Some(path) => std::fs::write(path, package.to_string())
             .with_context(|| format!("writing {}", path.display()))?,

@@ -1,14 +1,24 @@
 //! Snapshot tests: each `fixtures/<name>.webidl` is generated for `Window`
 //! and compared with `fixtures/<name>.out`, which holds the diagnostics
-//! followed by the WIT. Run with `BLESS=1` to update the snapshots.
+//! followed by the WIT. A first line of `// features: <list>` overrides the
+//! default of all features. Run with `BLESS=1` to update the snapshots.
 
 use std::path::Path;
 
+use webidl_wit::features::Features;
 use webidl_wit::parse::Source;
 
 const GLOBAL: &str = "[Global=Window, Exposed=Window] interface Window {};\n";
 
 fn snapshot(idl: &str) -> String {
+    let features = match idl
+        .lines()
+        .next()
+        .and_then(|l| l.strip_prefix("// features: "))
+    {
+        Some(list) => list.parse().unwrap(),
+        None => Features::ALL,
+    };
     let text = if idl.contains("interface Window") {
         idl.to_string()
     } else {
@@ -20,6 +30,7 @@ fn snapshot(idl: &str) -> String {
             text,
         }],
         "Window",
+        features,
     );
     let mut out = String::new();
     for d in &output.diagnostics.0 {

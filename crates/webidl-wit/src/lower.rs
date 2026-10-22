@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use crate::diag::Diagnostics;
+use crate::features::Features;
 use crate::idl::{self, Argument, Defs, ExtAttrs, Member, MemberKind, Special};
 use crate::names::{self, Case, Item, Name, Scope};
 use crate::wit::{self, Func, FuncKind};
@@ -137,7 +138,12 @@ struct Lower<'a> {
     error: String,
 }
 
-pub fn lower(defs: &Defs, global: &str, diags: &mut Diagnostics) -> Option<wit::Package> {
+pub fn lower(
+    defs: &Defs,
+    global: &str,
+    features: Features,
+    diags: &mut Diagnostics,
+) -> Option<wit::Package> {
     let Some(global_names) = defs
         .interfaces
         .get(global)
@@ -216,6 +222,7 @@ pub fn lower(defs: &Defs, global: &str, diags: &mut Diagnostics) -> Option<wit::
     };
     let mut scope_names = Scope::default();
 
+    let mut resources = BTreeMap::new();
     for (name, label) in &lower.resources {
         let interface = &defs.interfaces[name];
         let (lowered, docs) = lower.members(name, &interface.members, diags);
@@ -236,25 +243,12 @@ pub fn lower(defs: &Defs, global: &str, diags: &mut Diagnostics) -> Option<wit::
         let mut resource = wit::Resource {
             name: label.label.clone(),
             external_id: label.external_id.clone(),
-            parent,
+            parent: parent.filter(|_| features.subtyping),
             members: Vec::new(),
             docs,
         };
         for l in &lowered {
-            let item = match l.func.kind {
-                FuncKind::Constructor => Item::Constructor(&label.label),
-                FuncKind::Set | FuncKind::StaticSet => Item::Member {
-                    resource: &label.label,
-                    name: &l.func.name,
-                    set: true,
-                },
-                _ => Item::Member {
-                    resource: &label.label,
-                    name: &l.func.name,
-                    set: false,
-                },
-            };
-            if global_scope.insert(item) {
+            if global_scope.insert(member_item(&label.label, &l.func)) {
                 uses.mark_all(&lower, &l.marks);
                 resource.members.push(l.func.clone());
             } else {
@@ -285,10 +279,14 @@ pub fn lower(defs: &Defs, global: &str, diags: &mut Diagnostics) -> Option<wit::
             }
             scope.docs = resource.docs.clone();
         }
-        global_interface
-            .types
-            .push(wit::TypeDef::Resource(resource));
+        resources.insert(name.clone(), resource);
     }
+    if !features.subtyping {
+        lower.copy_inherited(&mut resources, &mut global_scope, diags);
+    }
+    global_interface
+        .types
+        .extend(resources.into_values().map(wit::TypeDef::Resource));
 
     let mut namespaces = Vec::new();
     for (name, namespace) in &defs.namespaces {
@@ -448,6 +446,23 @@ fn rename_types(t: &mut wit::Type, renames: &HashMap<String, String>) {
     }
 }
 
+/// The strong-uniqueness name of a member of `resource`.
+fn member_item<'a>(resource: &'a str, f: &'a Func) -> Item<'a> {
+    match f.kind {
+        FuncKind::Constructor => Item::Constructor(resource),
+        FuncKind::Set | FuncKind::StaticSet => Item::Member {
+            resource,
+            name: &f.name,
+            set: true,
+        },
+        _ => Item::Member {
+            resource,
+            name: &f.name,
+            set: false,
+        },
+    }
+}
+
 fn option(t: wit::Type) -> wit::Type {
     match t {
         wit::Type::Option(_) => t,
@@ -521,6 +536,50 @@ impl Uses {
 }
 
 impl Lower<'_> {
+    /// Without subtyping, copies each ancestor's members (except
+    /// constructors) into its descendants. JS finds them through the
+    /// prototype chain. A property the descendant redeclares shadows the
+    /// whole inherited property, accessor pairs included.
+    fn copy_inherited(
+        &self,
+        resources: &mut BTreeMap<String, wit::Resource>,
+        scope: &mut Scope,
+        diags: &mut Diagnostics,
+    ) {
+        let own: BTreeMap<String, Vec<Func>> = resources
+            .iter()
+            .map(|(name, r)| (name.clone(), r.members.clone()))
+            .collect();
+        for (name, resource) in resources.iter_mut() {
+            let mut next = self.defs.interfaces[name].parent.as_deref();
+            while let Some(parent) = next {
+                for f in own.get(parent).into_iter().flatten() {
+                    let shadowed = resource
+                        .members
+                        .iter()
+                        .any(|m| m.name == f.name && m.kind.is_static() == f.kind.is_static());
+                    if f.kind == FuncKind::Constructor || shadowed {
+                        continue;
+                    }
+                    if scope.insert(member_item(&resource.name, f)) {
+                        resource.members.push(f.clone());
+                    } else {
+                        diags.dropped(
+                            "name-conflict",
+                            format!("{name}.{} (inherited from {parent})", f.name),
+                            format!("`{}` conflicts with another name", f.name),
+                        );
+                    }
+                }
+                next = self
+                    .defs
+                    .interfaces
+                    .get(parent)
+                    .and_then(|i| i.parent.as_deref());
+            }
+        }
+    }
+
     fn exposed(&self, ext: &ExtAttrs) -> bool {
         ext.exposure()
             .is_some_and(|e| e.includes(&self.global_names))

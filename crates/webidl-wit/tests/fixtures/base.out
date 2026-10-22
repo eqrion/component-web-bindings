@@ -1,0 +1,37 @@
+package wasm:js;
+
+interface global {
+  resource element {
+    clone-node: func() -> result<element, error>;
+    id: get() -> string;
+    parent-node: get() -> option<node>;
+    dispatch-event: func(event: borrow<event>) -> result<bool, error>;
+    create: static func() -> result<event-target, error>;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource event;
+  resource event-target {
+    constructor() -> result<event-target, error>;
+    dispatch-event: func(event: borrow<event>) -> result<bool, error>;
+    create: static func() -> result<event-target, error>;
+  }
+  resource node {
+    parent-node: get() -> option<node>;
+    clone-node: func() -> result<node, error>;
+    dispatch-event: func(event: borrow<event>) -> result<bool, error>;
+    create: static func() -> result<event-target, error>;
+  }
+  resource window;
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

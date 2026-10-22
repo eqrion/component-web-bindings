@@ -11,13 +11,13 @@ generate global="Window" *args:
     mkdir -p out
     cargo run -q --release -p webidl-wit -- webidl/webref --global {{global}} -o out/{{global}}.wit {{args}}
 
-# Check the generated WIT with wit-parser and wasmparser. Needs a wasm-tools
-# with getter/setter support; resource subtyping is stripped.
+# Check the base output (no extensions) with wit-parser and wasmparser. Needs
+# a wasm-tools with getter/setter support.
 validate global="Window":
     mkdir -p out
-    cargo run -q --release -p webidl-wit -- webidl/webref --global {{global}} --no-subtyping -o out/{{global}}.nosub.wit
-    {{wasm_tools}} component wit out/{{global}}.nosub.wit --wasm -o out/{{global}}.nosub.wasm
-    {{wasm_tools}} validate --features all out/{{global}}.nosub.wasm
+    cargo run -q --release -p webidl-wit -- webidl/webref --global {{global}} --features none -o out/{{global}}.base.wit
+    {{wasm_tools}} component wit out/{{global}}.base.wit --wasm -o out/{{global}}.base.wasm
+    {{wasm_tools}} validate --features all out/{{global}}.base.wasm
 
 # Run tests. `just bless` updates the fixture snapshots.
 test:

@@ -1,4 +1,5 @@
 pub mod diag;
+pub mod features;
 pub mod idl;
 pub mod lower;
 pub mod names;
@@ -6,6 +7,7 @@ pub mod parse;
 pub mod wit;
 
 use diag::Diagnostics;
+use features::Features;
 use parse::Source;
 
 pub struct Output {
@@ -14,7 +16,7 @@ pub struct Output {
 }
 
 /// Generates the `wasm:js` package for the `[Global]` interface `global`.
-pub fn generate(sources: &[Source], global: &str) -> Output {
+pub fn generate(sources: &[Source], global: &str, features: Features) -> Output {
     let mut diagnostics = Diagnostics::default();
     let prelude = Source {
         name: "prelude.webidl".into(),
@@ -26,7 +28,7 @@ pub fn generate(sources: &[Source], global: &str) -> Output {
     if let Some(e) = defs.interfaces.get_mut("DOMException") {
         e.parent.get_or_insert_with(|| "Error".into());
     }
-    let package = lower::lower(&defs, global, &mut diagnostics);
+    let package = lower::lower(&defs, global, features, &mut diagnostics);
     Output {
         package,
         diagnostics,

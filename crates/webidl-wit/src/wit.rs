@@ -37,6 +37,15 @@ pub enum FuncKind {
     StaticSet,
 }
 
+impl FuncKind {
+    pub fn is_static(&self) -> bool {
+        matches!(
+            self,
+            FuncKind::Static | FuncKind::StaticGet | FuncKind::StaticSet
+        )
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Func {
     pub name: String,
@@ -122,18 +131,6 @@ pub struct Package {
     pub name: String,
     pub interfaces: Vec<Interface>,
     pub world: World,
-}
-
-impl Package {
-    pub fn strip_subtyping(&mut self) {
-        for i in &mut self.interfaces {
-            for t in &mut i.types {
-                if let TypeDef::Resource(r) = t {
-                    r.parent = None;
-                }
-            }
-        }
-    }
 }
 
 const KEYWORDS: &[&str] = &[
