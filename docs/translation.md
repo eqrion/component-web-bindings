@@ -128,6 +128,7 @@ Each extension the output relies on can be turned off with `--features`. With `-
 
 Each gate has a fallback:
 - `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no upcasts, so an `element` can't be passed where a `borrow<node>` is expected.
+- `unions`: unions that collapse to a single case are still emitted as that type. Others drop the member.
 - Extensions without a faithful fallback drop the members that need them, with a diagnostic.
 
 ## Names
@@ -233,10 +234,12 @@ An enum reachable from a result also becomes `string`. Specs add enum values ove
 
 - Flatten the members, map each one, and dedupe identical WIT types. For example, `BufferSource` collapses to `list<u8>`. If only one type is left, emit no union.
 - Nullable members and `undefined` are hoisted out: `option<union>`.
-- Name: the typedef name if there is one, else `a-or-b-or-c`, deduped structurally.
-- Case labels come from the member type: the interface, dictionary or enum label, primitives as `string`/`number`/..., and `x-list` for sequences.
-- Distinguishability follows the #724 kinds. WebIDL's rules are finer (for example, `boolean` and numbers are distinguishable in WebIDL). On a conflict, the later case is dropped with a diagnostic.
+- Name: the typedef name if there is one, else `a-or-b-or-c`. Resource cases are `borrow` in params and `own` in results, so the `own` form of such a union gets an `-own` suffix (`request-info` and `request-info-own`).
+- Case labels come from the case's WIT type: the resource, record or enum label, the primitive's WIT name (`s32`, `f64`, `string`), and `x-list` for lists. Distinct cases have distinct WIT types, so labels never collide. Two different unions that end up with the same name are an error.
+- Distinguishability follows the #724 kinds. WebIDL's rules are finer (for example, `boolean` and numbers are distinguishable in WebIDL).
 - Cases stay in WebIDL order. For imported resources, the first matching case wins (per the #724 discussion).
+- Params: a case that can't be lowered, or that conflicts with an earlier case, is dropped with a diagnostic. The guest just can't pass it.
+- Results: the host may return any case, and a value that fails to convert traps. So an unlowerable case drops the whole member. A conflicting case is only allowed when its values always convert to the earlier case: any string (result enums are `string`), or numbers into `bool` or a non-BigInt number. That is emitted with a lossy warning. `HTMLElement.hidden: (boolean or unrestricted double or DOMString)?` keeps `bool` and `string`.
 
 ### Buffers
 
