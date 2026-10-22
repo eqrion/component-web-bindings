@@ -692,6 +692,7 @@ fn non_any(n: &NonAnyType<'_>) -> Type {
             };
             Type::Record(Box::new(key), attributed(value))
         }),
+        NonAnyType::Undefined(u) => nullable(Type::Undefined, &u.q_mark),
         NonAnyType::Identifier(i) => named(i.type_.0, &i.q_mark),
     }
 }

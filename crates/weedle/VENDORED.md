@@ -10,3 +10,4 @@ Changes from upstream, to parse current spec WebIDL (`@webref/idl`):
 - `callback constructor` definitions.
 - `[Exposed=*]` wildcard extended attributes.
 - Extended attribute values may be integers and floats (`ReflectDefault=1.0`, `ReflectRange=(0, 8)`).
+- `undefined` as a type outside return types (`(Event or undefined)`).

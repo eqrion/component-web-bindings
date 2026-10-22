@@ -33,6 +33,7 @@ ast_types! {
         Object(MayBeNull<term!(object)>),
         Symbol(MayBeNull<term!(symbol)>),
         BigInt(MayBeNull<term!(bigint)>),
+        Undefined(MayBeNull<term!(undefined)>),
         Error(MayBeNull<term!(Error)>),
         ArrayBuffer(MayBeNull<term!(ArrayBuffer)>),
         DataView(MayBeNull<term!(DataView)>),
@@ -247,6 +248,7 @@ mod test {
             ObservableArrayType == "ObservableArray<short>",
             AsyncSequence == "async_sequence<any>",
             BigInt == "bigint",
+            Undefined == "undefined",
             RecordType == "record<DOMString, short>",
             Identifier == "mango"
         }
