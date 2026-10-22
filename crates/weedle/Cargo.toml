@@ -1,0 +1,16 @@
+[package]
+name = "weedle2"
+version = "5.0.0"
+authors = ["Sharad Chand <sharad.d.chand@gmail.com>", "Jan-Erik Rediger <jrediger@mozilla.com>"]
+description = "A WebIDL Parser"
+license = "MIT"
+repository = "https://github.com/mozilla/uniffi-rs"
+readme = "README.md"
+edition = "2021"
+publish = false
+
+[lib]
+name = "weedle"
+
+[dependencies]
+nom = "7.1.0"
