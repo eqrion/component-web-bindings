@@ -1,13 +1,16 @@
 //! Lowering resolved WebIDL definitions to the WIT model.
 
+mod overloads;
 mod unions;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
+use overloads::OverloadSet;
 use unions::{BUFFER_TYPEDEFS, Note, is_union};
 
+use crate::Options;
 use crate::diag::Diagnostics;
 use crate::features::Features;
 use crate::idl::{self, Argument, Defs, ExtAttrs, Member, MemberKind, Special};
@@ -141,6 +144,7 @@ struct Lowered {
 struct Lower<'a> {
     defs: &'a Defs,
     features: Features,
+    max_variadic: usize,
     global_names: Vec<String>,
     /// Emitted resources, by WebIDL name.
     resources: BTreeMap<String, Name>,
@@ -154,9 +158,10 @@ struct Lower<'a> {
 pub fn lower(
     defs: &Defs,
     global: &str,
-    features: Features,
+    options: Options,
     diags: &mut Diagnostics,
 ) -> Option<wit::Package> {
+    let features = options.features;
     let Some(global_names) = defs
         .interfaces
         .get(global)
@@ -172,6 +177,7 @@ pub fn lower(
     let mut lower = Lower {
         defs,
         features,
+        max_variadic: options.max_variadic,
         global_names,
         resources: BTreeMap::new(),
         error: String::new(),
@@ -277,12 +283,10 @@ pub fn lower(
         }
         if name == global {
             for l in lowered {
-                let item = match l.func.kind {
-                    FuncKind::Func | FuncKind::Get => Item::Plain(&l.func.name),
-                    FuncKind::Set => Item::Set(&l.func.name),
-                    _ => continue,
-                };
-                if scope_names.insert(item) {
+                if l.func.kind.is_static() || l.func.kind == FuncKind::Constructor {
+                    continue;
+                }
+                if scope_names.insert(plain_item(&l.func)) {
                     uses.mark_all(&lower, &l.marks);
                     scope.funcs.push(l.func);
                 } else {
@@ -317,11 +321,7 @@ pub fn lower(
         };
         let mut names = Scope::default();
         for l in lowered {
-            let item = match l.func.kind {
-                FuncKind::Set => Item::Set(&l.func.name),
-                _ => Item::Plain(&l.func.name),
-            };
-            if names.insert(item) {
+            if names.insert(plain_item(&l.func)) {
                 lower.keep(&mut uses, &l, diags);
                 interface.funcs.push(l.func);
             } else {
@@ -525,6 +525,17 @@ fn rename_types(t: &mut wit::Type, renames: &HashMap<String, String>) {
 
 /// The strong-uniqueness name of a member of `resource`.
 fn member_item<'a>(resource: &'a str, f: &'a Func) -> Item<'a> {
+    if let Some(suffix) = &f.overload {
+        let name = match f.kind {
+            FuncKind::Constructor => "[constructor]",
+            _ => &f.name,
+        };
+        return Item::Overload {
+            resource: Some(resource),
+            name,
+            suffix,
+        };
+    }
     match f.kind {
         FuncKind::Constructor => Item::Constructor(resource),
         FuncKind::Set | FuncKind::StaticSet => Item::Member {
@@ -537,6 +548,19 @@ fn member_item<'a>(resource: &'a str, f: &'a Func) -> Item<'a> {
             name: &f.name,
             set: false,
         },
+    }
+}
+
+/// The strong-uniqueness name of a function outside a resource.
+fn plain_item(f: &Func) -> Item<'_> {
+    match (&f.overload, &f.kind) {
+        (Some(suffix), _) => Item::Overload {
+            resource: None,
+            name: &f.name,
+            suffix,
+        },
+        (None, FuncKind::Set) => Item::Set(&f.name),
+        (None, _) => Item::Plain(&f.name),
     }
 }
 
@@ -553,6 +577,7 @@ fn to_string(owner: &str) -> Lowered {
         func: Func {
             name: "to-string".into(),
             external_id: None,
+            overload: None,
             kind: FuncKind::Func,
             params: Vec::new(),
             result: Some(wit::Type::String),
@@ -965,20 +990,30 @@ impl Lower<'_> {
         diags: &mut Diagnostics,
     ) -> (Vec<Lowered>, Vec<String>) {
         let members: Vec<&Member> = members.iter().filter(|m| self.member_exposed(m)).collect();
-        let mut overloads: HashMap<(&str, bool), usize> = HashMap::new();
-        let mut constructors = 0;
+        let mut sets: Vec<OverloadSet> = Vec::new();
         for m in &members {
-            match &m.kind {
+            let (name, is_static) = match &m.kind {
                 MemberKind::Operation {
                     name: Some(name),
                     is_static,
+                    special,
                     ..
-                } => *overloads.entry((name, *is_static)).or_default() += 1,
-                MemberKind::Constructor { .. } => constructors += 1,
-                _ => {}
+                } if *special != Some(Special::LegacyCaller) => (Some(name.as_str()), *is_static),
+                MemberKind::Constructor { .. } => (None, false),
+                _ => continue,
+            };
+            match sets
+                .iter_mut()
+                .find(|s| s.name == name && s.is_static == is_static)
+            {
+                Some(set) => set.overloads.push(m),
+                None => sets.push(OverloadSet {
+                    name,
+                    is_static,
+                    overloads: vec![m],
+                }),
             }
         }
-        let mut reported = HashSet::new();
         let mut out = Vec::new();
         let mut docs = Vec::new();
         for m in members {
@@ -1014,6 +1049,7 @@ impl Lower<'_> {
                         func: Func {
                             name: label.label.clone(),
                             external_id: label.external_id.clone(),
+                            overload: None,
                             kind: if *is_static {
                                 FuncKind::StaticGet
                             } else {
@@ -1034,6 +1070,7 @@ impl Lower<'_> {
                                 func: Func {
                                     name: label.label,
                                     external_id: label.external_id,
+                                    overload: None,
                                     kind: if *is_static {
                                         FuncKind::StaticSet
                                     } else {
@@ -1071,87 +1108,10 @@ impl Lower<'_> {
                         "legacycaller operations are skipped",
                     );
                 }
-                MemberKind::Operation {
-                    name: Some(name),
-                    args,
-                    ret,
-                    is_static,
-                    stringifier,
-                    ..
-                } => {
-                    if overloads[&(name.as_str(), *is_static)] > 1 {
-                        if reported.insert(item.clone()) {
-                            diags.dropped("overload", &item, "overload sets aren't supported yet");
-                        }
-                        continue;
-                    }
-                    if args.iter().any(|a| a.variadic) {
-                        diags.dropped(
-                            "variadic",
-                            &item,
-                            "variadic operations aren't supported yet",
-                        );
-                        continue;
-                    }
-                    match self.signature(&item, args, ret, diags) {
-                        Ok(sig) => {
-                            let label = names::observable(name, Case::Camel);
-                            out.push(Lowered {
-                                item: item.clone(),
-                                func: Func {
-                                    name: label.label,
-                                    external_id: label.external_id,
-                                    kind: if *is_static {
-                                        FuncKind::Static
-                                    } else {
-                                        FuncKind::Func
-                                    },
-                                    params: sig.params,
-                                    result: Some(sig.result),
-                                    docs: Vec::new(),
-                                },
-                                marks: sig.marks,
-                            });
-                        }
-                        Err(e) => diags.dropped(e.kind(), &item, e.to_string()),
-                    }
-                    if *stringifier {
-                        out.push(to_string(owner));
-                    }
-                }
-                MemberKind::Constructor { args } => {
-                    if constructors > 1 {
-                        if reported.insert(item.clone()) {
-                            diags.dropped(
-                                "overload",
-                                &item,
-                                "overloaded constructors aren't supported yet",
-                            );
-                        }
-                        continue;
-                    }
-                    if args.iter().any(|a| a.variadic) {
-                        diags.dropped(
-                            "variadic",
-                            &item,
-                            "variadic constructors aren't supported yet",
-                        );
-                        continue;
-                    }
-                    match self.signature(&item, args, &idl::Type::Named(owner.into()), diags) {
-                        Ok(sig) => out.push(Lowered {
-                            item,
-                            func: Func {
-                                name: String::new(),
-                                external_id: None,
-                                kind: FuncKind::Constructor,
-                                params: sig.params,
-                                result: Some(sig.result),
-                                docs: Vec::new(),
-                            },
-                            marks: sig.marks,
-                        }),
-                        Err(e) => diags.dropped(e.kind(), &item, e.to_string()),
+                MemberKind::Operation { .. } | MemberKind::Constructor { .. } => {
+                    // Each overload set is lowered at its first member.
+                    if let Some(set) = sets.iter().find(|s| std::ptr::eq(s.overloads[0], m)) {
+                        out.extend(self.operation_set(owner, set, diags));
                     }
                 }
                 MemberKind::Stringifier => out.push(to_string(owner)),

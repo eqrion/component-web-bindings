@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 
+use webidl_wit::Options;
 use webidl_wit::features::Features;
 use webidl_wit::parse::Source;
 
@@ -25,6 +26,9 @@ struct Args {
     /// comma-separated list like `subtyping`.
     #[arg(long, default_value = "all")]
     features: Features,
+    /// The most trailing arguments a variadic operation is unrolled to.
+    #[arg(long, default_value_t = Options::default().max_variadic)]
+    max_variadic: usize,
 }
 
 fn main() -> Result<()> {
@@ -60,7 +64,11 @@ fn main() -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
 
-    let output = webidl_wit::generate(&sources, &args.global, args.features);
+    let options = Options {
+        features: args.features,
+        max_variadic: args.max_variadic,
+    };
+    let output = webidl_wit::generate(&sources, &args.global, options);
     let diags = &output.diagnostics;
     for d in diags.iter() {
         if args.verbose || d.severity == webidl_wit::diag::Severity::Error {

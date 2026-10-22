@@ -1,3 +1,4 @@
+// dropped[overload] Overloads.constructor: overload 2: overloaded constructors need the `overloads` feature
 // dropped[union] Unions.union: unions need the `unions` feature
 package wasm:js;
 
@@ -24,6 +25,23 @@ interface global {
     clone-node: func() -> result<node, error>;
     dispatch-event: func(event: borrow<event>) -> result<bool, error>;
     create: static func() -> result<event-target, error>;
+  }
+  resource overloads {
+    constructor() -> result<overloads, error>;
+    @external-id("f")
+    f-none: func(a: s32) -> result<_, error>;
+    @external-id("f")
+    f-b: func(a: string, b: s32) -> result<_, error>;
+    @external-id("variadic")
+    variadic-n0: func() -> result<_, error>;
+    @external-id("variadic")
+    variadic-n1: func(data1: string) -> result<_, error>;
+    @external-id("variadic")
+    variadic-n2: func(data1: string, data2: string) -> result<_, error>;
+    @external-id("variadic")
+    variadic-n3: func(data1: string, data2: string, data3: string) -> result<_, error>;
+    @external-id("variadic")
+    variadic-n4: func(data1: string, data2: string, data3: string, data4: string) -> result<_, error>;
   }
   resource unions {
     collapses: func(a: list<u8>) -> result<_, error>;

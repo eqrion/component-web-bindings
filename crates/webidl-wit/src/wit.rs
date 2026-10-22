@@ -50,6 +50,9 @@ impl FuncKind {
 pub struct Func {
     pub name: String,
     pub external_id: Option<String>,
+    /// The suffix within an #742 overload set. The placeholder syntax
+    /// `@overload(s) f: func()` desugars to `[overload]f.s`.
+    pub overload: Option<String>,
     pub kind: FuncKind,
     pub params: Vec<(String, Type)>,
     pub result: Option<Type>,
@@ -234,6 +237,9 @@ fn external_id(out: &mut String, indent: &str, id: &Option<String>) {
 
 fn func(out: &mut String, indent: &str, f: &Func) {
     docs(out, indent, &f.docs);
+    if let Some(suffix) = &f.overload {
+        writeln!(out, "{indent}@overload({suffix})").unwrap();
+    }
     external_id(out, indent, &f.external_id);
     let params = f
         .params

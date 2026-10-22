@@ -9,8 +9,5 @@ interface Unsupported {
   undefined object(object a);
   Promise<undefined> promise();
   undefined callback(EventListener l);
-  undefined variadic(DOMString... data);
-  undefined overload(long a);
-  undefined overload(DOMString a);
   undefined arrayBuffer(ArrayBuffer a);
 };

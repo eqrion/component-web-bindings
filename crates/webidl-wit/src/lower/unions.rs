@@ -9,7 +9,7 @@ use crate::wit;
 
 /// The #724 distinguishable kind of a case payload.
 #[derive(Clone, Debug, PartialEq)]
-enum Kind {
+pub(super) enum Kind {
     Numeric,
     String,
     List,
@@ -180,6 +180,13 @@ impl Lower<'_> {
         }
     }
 
+    /// The kinds of `t`'s values, one per member if it's a union.
+    pub(super) fn kinds(&self, t: &T) -> Vec<Kind> {
+        let mut members = Vec::new();
+        self.flatten_union(t, &mut members, &mut false);
+        members.into_iter().map(|m| self.kind(m)).collect()
+    }
+
     /// The kind of a member that lowered successfully.
     fn kind(&self, t: &T) -> Kind {
         match t {
@@ -292,9 +299,9 @@ pub(super) fn is_union(t: &T) -> bool {
     }
 }
 
-/// Case labels are derived from the case's WIT type, so distinct cases get
-/// distinct labels.
-fn case_label(t: &wit::Type) -> String {
+/// A label derived from a WIT type, so distinct types get distinct labels.
+/// Used for union cases and overload suffixes.
+pub(super) fn case_label(t: &wit::Type) -> String {
     match t {
         wit::Type::Bool => "bool".into(),
         wit::Type::S8 => "s8".into(),

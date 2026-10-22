@@ -2,8 +2,6 @@
 // dropped[object] Unsupported.object: `object` needs the prelude resource
 // dropped[promise] Unsupported.promise: `Promise` isn't supported yet
 // dropped[callback] Unsupported.callback: callback `EventListener` isn't supported yet
-// dropped[variadic] Unsupported.variadic: variadic operations aren't supported yet
-// dropped[overload] Unsupported.overload: overload sets aren't supported yet
 // dropped[buffer] Unsupported.arrayBuffer: `ArrayBuffer` needs a prelude resource
 package wasm:js;
 

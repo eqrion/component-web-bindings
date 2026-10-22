@@ -28,3 +28,12 @@ interface Unions {
   undefined union((DOMString or long) a);
   undefined collapses((BufferSource or Uint8Array) a);
 };
+
+[Exposed=Window]
+interface Overloads {
+  constructor();
+  constructor(long a);
+  undefined f(long a);
+  undefined f(DOMString a, long b);
+  undefined variadic(DOMString... data);
+};

@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use webidl_wit::Options;
 use webidl_wit::features::Features;
 use webidl_wit::parse::Source;
 
@@ -30,7 +31,10 @@ fn snapshot(idl: &str) -> String {
             text,
         }],
         "Window",
-        features,
+        Options {
+            features,
+            ..Options::default()
+        },
     );
     let mut out = String::new();
     for d in output.diagnostics.iter() {

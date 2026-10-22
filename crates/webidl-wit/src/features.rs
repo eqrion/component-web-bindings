@@ -11,16 +11,22 @@ pub struct Features {
     /// `union` (component-model #724). Without it, only unions that collapse
     /// to a single case are emitted.
     pub unions: bool,
+    /// `[overload]` names (component-model #742). Without them, overloads get
+    /// distinct labels with the operation as their external-id, and only the
+    /// first constructor is kept.
+    pub overloads: bool,
 }
 
 impl Features {
     pub const ALL: Features = Features {
         subtyping: true,
         unions: true,
+        overloads: true,
     };
     pub const NONE: Features = Features {
         subtyping: false,
         unions: false,
+        overloads: false,
     };
 }
 
@@ -45,6 +51,7 @@ impl FromStr for Features {
             match name {
                 "subtyping" => features.subtyping = true,
                 "unions" => features.unions = true,
+                "overloads" => features.overloads = true,
                 _ => return Err(format!("unknown feature `{name}`")),
             }
         }

@@ -163,6 +163,14 @@ pub enum Item<'a> {
         name: &'a str,
         set: bool,
     },
+    /// An #742 overload, of a resource member if `resource` is set. #742
+    /// doesn't specify canonicalization yet, so the suffix just has to be
+    /// unique within the set.
+    Overload {
+        resource: Option<&'a str>,
+        name: &'a str,
+        suffix: &'a str,
+    },
 }
 
 /// Tracks the canonicalized names of one scope.
@@ -191,6 +199,14 @@ impl Scope {
                 } else {
                     format!("{r}.{n}")
                 }
+            }
+            Item::Overload {
+                resource,
+                name,
+                suffix,
+            } => {
+                let r = resource.map(|r| canon(r) + ".").unwrap_or_default();
+                format!("[overload]{r}{}.{}", canon(name), canon(suffix))
             }
         };
         self.0.insert(key)

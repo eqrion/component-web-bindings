@@ -10,13 +10,30 @@ use diag::Diagnostics;
 use features::Features;
 use parse::Source;
 
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    pub features: Features,
+    /// Variadic operations are unrolled to overloads with 0 to this many
+    /// trailing arguments.
+    pub max_variadic: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            features: Features::ALL,
+            max_variadic: 4,
+        }
+    }
+}
+
 pub struct Output {
     pub package: Option<wit::Package>,
     pub diagnostics: Diagnostics,
 }
 
 /// Generates the `wasm:js` package for the `[Global]` interface `global`.
-pub fn generate(sources: &[Source], global: &str, features: Features) -> Output {
+pub fn generate(sources: &[Source], global: &str, options: Options) -> Output {
     let mut diagnostics = Diagnostics::default();
     let prelude = Source {
         name: "prelude.webidl".into(),
@@ -28,7 +45,7 @@ pub fn generate(sources: &[Source], global: &str, features: Features) -> Output 
     if let Some(e) = defs.interfaces.get_mut("DOMException") {
         e.parent.get_or_insert_with(|| "Error".into());
     }
-    let package = lower::lower(&defs, global, features, &mut diagnostics);
+    let package = lower::lower(&defs, global, options, &mut diagnostics);
     Output {
         package,
         diagnostics,

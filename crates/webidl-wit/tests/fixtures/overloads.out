@@ -1,0 +1,90 @@
+// dropped[overload-conflict] Canvas.indistinguishable: overload 2 is indistinguishable from overload 1
+// dropped[any] Canvas.partlyUnsupported: overload 2: `any` isn't supported yet
+package wasm:js;
+
+interface global {
+  resource canvas {
+    @overload(none)
+    constructor() -> result<canvas, error>;
+    @overload(width-height)
+    constructor(width: u32, height: u32) -> result<canvas, error>;
+    @overload(fill-rule)
+    @external-id("fill")
+    fill: func(fill-rule: option<canvas-fill-rule>) -> result<_, error>;
+    @overload(path-fill-rule)
+    @external-id("fill")
+    fill: func(path: borrow<path2-D>, fill-rule: option<canvas-fill-rule>) -> result<_, error>;
+    @overload(dx-dy)
+    @external-id("drawImage")
+    draw-image: func(image: borrow<image-bitmap>, dx: f64, dy: f64) -> result<_, error>;
+    @overload(dx-dy-dw-dh)
+    @external-id("drawImage")
+    draw-image: func(image: borrow<image-bitmap>, dx: f64, dy: f64, dw: f64, dh: f64) -> result<_, error>;
+    @overload(sx-sy-sw-sh-dx-dy-dw-dh)
+    @external-id("drawImage")
+    draw-image: func(image: borrow<image-bitmap>, sx: f64, sy: f64, sw: f64, sh: f64, dx: f64, dy: f64, dw: f64, dh: f64) -> result<_, error>;
+    @overload(s32)
+    @external-id("sameNames")
+    same-names: func(a: s32) -> result<_, error>;
+    @overload(string)
+    @external-id("sameNames")
+    same-names: func(a: string) -> result<_, error>;
+    indistinguishable: func(a: s32) -> result<_, error>;
+    @overload(n0)
+    @external-id("append")
+    append: func() -> result<_, error>;
+    @overload(n1)
+    @external-id("append")
+    append: func(nodes1: node-or-string) -> result<_, error>;
+    @overload(n2)
+    @external-id("append")
+    append: func(nodes1: node-or-string, nodes2: node-or-string) -> result<_, error>;
+    @overload(n3)
+    @external-id("append")
+    append: func(nodes1: node-or-string, nodes2: node-or-string, nodes3: node-or-string) -> result<_, error>;
+    @overload(n4)
+    @external-id("append")
+    append: func(nodes1: node-or-string, nodes2: node-or-string, nodes3: node-or-string, nodes4: node-or-string) -> result<_, error>;
+    @overload(n0)
+    @external-id("log")
+    log: static func(first: string) -> result<_, error>;
+    @overload(n1)
+    @external-id("log")
+    log: static func(first: string, rest1: string) -> result<_, error>;
+    @overload(n2)
+    @external-id("log")
+    log: static func(first: string, rest1: string, rest2: string) -> result<_, error>;
+    @overload(n3)
+    @external-id("log")
+    log: static func(first: string, rest1: string, rest2: string, rest3: string) -> result<_, error>;
+    @overload(n4)
+    @external-id("log")
+    log: static func(first: string, rest1: string, rest2: string, rest3: string, rest4: string) -> result<_, error>;
+    partly-unsupported: func(a: string) -> result<_, error>;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource image-bitmap;
+  resource node;
+  resource path2-D;
+  resource window;
+  enum canvas-fill-rule {
+    nonzero,
+    evenodd,
+  }
+  union node-or-string {
+    node(borrow<node>),
+    %string(string),
+  }
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}
