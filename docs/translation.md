@@ -129,6 +129,7 @@ Each extension the output relies on can be turned off with `--features`. With `-
 Each gate has a fallback:
 - `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no upcasts, so an `element` can't be passed where a `borrow<node>` is expected.
 - `unions`: unions that collapse to a single case are still emitted as that type. Others drop the member.
+- `overloads`: each overload gets a distinct label with the suffix appended (`draw-image-dx-dy`) and the same `@external-id("drawImage")`, which works with today's JS-API. Constructors can't be renamed, so only the first constructor is kept.
 - Extensions without a faithful fallback drop the members that need them, with a diagnostic.
 
 ## Names
@@ -307,13 +308,15 @@ The JS-API traps and locks down the component when an import throws and its retu
 - Suffix: the overload's param names after removing the prefix that all overloads in the set share. An empty suffix becomes `none`.
   - `fill` gives `fill-rule` and `path-fill-rule`.
   - `drawImage` gives `dx-dy`, `dx-dy-dw-dh` and `sx-sy-sw-sh-dx-dy-dw-dh`.
-- Validation per #742: each pair of overloads needs a different arity or a distinguishable param. On a conflict, the later overload is dropped with a diagnostic.
+  - If the names don't tell the overloads apart (`f(long a)` and `f(DOMString a)`), the suffix is the param types instead: `s32` and `string`.
+- Validation per #742: each pair of overloads needs a different arity or a distinguishable param, using the #724 kinds. On a conflict, the later overload is dropped with a diagnostic.
+- An overload that can't be lowered is dropped on its own. If only one overload is left, it's emitted as a plain function with no suffix.
 - Optional params inside overloads stay `option<T>`. WebIDL overload resolution with trailing `undefined` arguments picks the entries with optional params. This holds for the overload sets I checked, but the validation pass should confirm it per set.
 
 ## Variadics
 
 - The JS-API passes args positionally, so a `list<T>` would arrive as a single Array argument, which is wrong.
-- Instead, `T... args` is unrolled into an overload set with 0 to N extra args (N defaults to 4 and is configurable), using suffixes `n0` to `nN`. It combines with existing overloads.
+- Instead, `T... args` is unrolled into an overload set with 0 to N extra args (N defaults to 4 and is configurable with `--max-variadic`), using suffixes `n0` to `nN`. The unrolled params are named `args1` to `argsN`. It combines with existing overloads: `f(long a)` plus `f(DOMString b, long... rest)` gives suffixes `a`, `b-n0`, ..., `b-n4`.
 - A spread rule in the JS-API would be better (gap).
 
 ## Callbacks (revised #743)
