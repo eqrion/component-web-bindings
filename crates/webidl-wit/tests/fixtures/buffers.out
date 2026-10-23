@@ -1,0 +1,98 @@
+// dropped[buffer] Buffers.putClamped: no list lowers to the `Uint8ClampedArray` that params expect
+// dropped[buffer] Buffers.source: returned `BufferSource` needs the buffer resource form
+// dropped[buffer] Buffers.shared: `SharedArrayBuffer` is unsupported
+package wasm:js;
+
+interface global {
+  use callback.{callback};
+  resource array-buffer {
+    constructor(length: f64) -> result<array-buffer, error>;
+    byte-length: get() -> f64;
+    slice: func(begin: option<f64>, end: option<f64>) -> result<array-buffer, error>;
+  }
+  resource buffers {
+    send: func(data: borrow<array-buffer>) -> result<_, error>;
+    /// Returns a promise for class `fulfilled-array-buffer`.
+    array-buffer: func() -> result<promise, error>;
+    view: get() -> data-view;
+    clamped: get() -> list<u8>;
+    half: get() -> list<f32>;
+    send-source: func(data: list<u8>) -> result<_, error>;
+    either: func(data: array-buffer-or-string) -> result<_, error>;
+  }
+  resource data-view {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, byte-length: option<f64>) -> result<data-view, error>;
+    buffer: get() -> array-buffer;
+    byte-offset: get() -> f64;
+    byte-length: get() -> f64;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource object {
+    @overload(array-buffer)
+    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
+    @overload(buffers)
+    cast-from: static func(value: borrow<buffers>) -> option<object>;
+    @overload(data-view)
+    cast-from: static func(value: borrow<data-view>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(uint8-array)
+    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
+  resource uint8-array {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
+    buffer: get() -> array-buffer;
+    set: func(source: list<u8>, offset: option<f64>) -> result<_, error>;
+    slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
+  }
+  resource window;
+  resource promise {
+    /// `on-fulfilled` expects the `fulfilled` class for the promise's type.
+    /// `on-rejected` expects class `rejected`.
+    then: func(on-fulfilled: option<borrow<callback>>, on-rejected: option<borrow<callback>>) -> result<promise, error>;
+  }
+  union array-buffer-or-string {
+    array-buffer(borrow<array-buffer>),
+    %string(string),
+  }
+  union js-value-own {
+    object(object),
+    %string(string),
+    %f64(f64),
+  }
+}
+
+interface scope {
+}
+
+interface callback {
+  resource callback {
+    fulfilled-array-buffer: static func(rep: u64) -> callback;
+    rejected: static func(rep: u64) -> callback;
+  }
+}
+
+interface callbacks {
+  use global.{array-buffer, js-value-own};
+  resource fulfilled-array-buffer {
+    constructor(rep: u64);
+    call: func(value: array-buffer);
+  }
+  resource rejected {
+    constructor(rep: u64);
+    call: func(reason: option<js-value-own>);
+  }
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+  import callback;
+  export callbacks: callbacks;
+}

@@ -3,6 +3,17 @@
 package wasm:js;
 
 interface global {
+  resource array-buffer {
+    constructor(length: f64) -> result<array-buffer, error>;
+    byte-length: get() -> f64;
+    slice: func(begin: option<f64>, end: option<f64>) -> result<array-buffer, error>;
+  }
+  resource data-view {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, byte-length: option<f64>) -> result<data-view, error>;
+    buffer: get() -> array-buffer;
+    byte-offset: get() -> f64;
+    byte-length: get() -> f64;
+  }
   resource element {
     clone-node: func() -> result<element, error>;
     id: get() -> string;
@@ -43,6 +54,12 @@ interface global {
     variadic-n3: func(data1: string, data2: string, data3: string) -> result<_, error>;
     @external-id("variadic")
     variadic-n4: func(data1: string, data2: string, data3: string, data4: string) -> result<_, error>;
+  }
+  resource uint8-array {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
+    buffer: get() -> array-buffer;
+    set: func(source: list<u8>, offset: option<f64>) -> result<_, error>;
+    slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
   }
   resource unions {
     collapses: func(a: list<u8>) -> result<_, error>;

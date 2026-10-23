@@ -6,6 +6,17 @@
 package wasm:js;
 
 interface global {
+  resource array-buffer {
+    constructor(length: f64) -> result<array-buffer, error>;
+    byte-length: get() -> f64;
+    slice: func(begin: option<f64>, end: option<f64>) -> result<array-buffer, error>;
+  }
+  resource data-view {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, byte-length: option<f64>) -> result<data-view, error>;
+    buffer: get() -> array-buffer;
+    byte-offset: get() -> f64;
+    byte-length: get() -> f64;
+  }
   resource error {
     name: get() -> string;
     message: get() -> string;
@@ -31,12 +42,18 @@ interface global {
     child-element-count: get() -> u32;
   }
   resource object {
+    @overload(array-buffer)
+    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
+    @overload(data-view)
+    cast-from: static func(value: borrow<data-view>) -> option<object>;
     @overload(error)
     cast-from: static func(value: borrow<error>) -> option<object>;
     @overload(event-target)
     cast-from: static func(value: borrow<event-target>) -> option<object>;
     @overload(URL)
     cast-from: static func(value: borrow<URL>) -> option<object>;
+    @overload(uint8-array)
+    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
     @overload(uses-worker-only)
     cast-from: static func(value: borrow<uses-worker-only>) -> option<object>;
     @overload(window)
@@ -46,6 +63,12 @@ interface global {
     href: get() -> string;
     href: set(value: string) -> result<_, error>;
     to-string: func() -> string;
+  }
+  resource uint8-array {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
+    buffer: get() -> array-buffer;
+    set: func(source: list<u8>, offset: option<f64>) -> result<_, error>;
+    slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
   }
   resource uses-worker-only;
   resource window;

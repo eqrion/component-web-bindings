@@ -79,7 +79,8 @@ enum Unsupported {
     AsyncSequence,
     RecordParam,
     BufferResult(String),
-    Buffer(String),
+    BufferParam(String),
+    SharedArrayBuffer,
     NotExposed(String),
     Unknown(String),
     RecursiveDictionary(String),
@@ -99,7 +100,9 @@ impl Unsupported {
             Unsupported::Callbacks | Unsupported::CallbackShape(_) => "callback",
             Unsupported::AsyncSequence => "async-sequence",
             Unsupported::RecordParam => "record-param",
-            Unsupported::BufferResult(_) | Unsupported::Buffer(_) => "buffer",
+            Unsupported::BufferResult(_)
+            | Unsupported::BufferParam(_)
+            | Unsupported::SharedArrayBuffer => "buffer",
             Unsupported::NotExposed(_) => "not-exposed",
             Unsupported::Unknown(_) => "unknown-type",
             Unsupported::RecursiveDictionary(_) => "recursive-dictionary",
@@ -127,7 +130,10 @@ impl fmt::Display for Unsupported {
             Unsupported::BufferResult(n) => {
                 write!(f, "returned `{n}` needs the buffer resource form")
             }
-            Unsupported::Buffer(n) => write!(f, "`{n}` needs a prelude resource"),
+            Unsupported::BufferParam(n) => {
+                write!(f, "no list lowers to the `{n}` that params expect")
+            }
+            Unsupported::SharedArrayBuffer => write!(f, "`SharedArrayBuffer` is unsupported"),
             Unsupported::NotExposed(n) => write!(f, "`{n}` isn't exposed to this global"),
             Unsupported::Unknown(n) => write!(f, "unknown type `{n}`"),
             Unsupported::RecursiveDictionary(n) => write!(f, "dictionary `{n}` is recursive"),
@@ -960,10 +966,14 @@ impl Lower<'_> {
             "Float64Array" => return scalar(wit::Type::F64),
             "BigInt64Array" => return scalar(wit::Type::S64),
             "BigUint64Array" => return scalar(wit::Type::U64),
-            "Uint8ClampedArray" | "Float16Array" | "ArrayBuffer" | "SharedArrayBuffer"
-            | "DataView" => {
-                return Err(Unsupported::Buffer(name.into()));
+            // No list lowers to these, but results convert through the
+            // iterable path.
+            "Uint8ClampedArray" | "Float16Array" if pos == Pos::Param => {
+                return Err(Unsupported::BufferParam(name.into()));
             }
+            "Uint8ClampedArray" => return scalar(wit::Type::U8),
+            "Float16Array" => return scalar(wit::Type::F32),
+            "SharedArrayBuffer" => return Err(Unsupported::SharedArrayBuffer),
             "WindowProxy" => return self.named("Window", pos, stack),
             PROMISE_IDL => return Ok(self.promise_handle(pos)),
             _ => {}

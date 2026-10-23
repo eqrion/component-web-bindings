@@ -2,6 +2,11 @@
 package wasm:js;
 
 interface global {
+  resource array-buffer {
+    constructor(length: f64) -> result<array-buffer, error>;
+    byte-length: get() -> f64;
+    slice: func(begin: option<f64>, end: option<f64>) -> result<array-buffer, error>;
+  }
   resource canvas {
     @overload(none)
     constructor() -> result<canvas, error>;
@@ -66,6 +71,12 @@ interface global {
     @external-id("partlyUnsupported")
     partly-unsupported: func(a: option<js-value>, b: option<js-value>) -> result<_, error>;
   }
+  resource data-view {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, byte-length: option<f64>) -> result<data-view, error>;
+    buffer: get() -> array-buffer;
+    byte-offset: get() -> f64;
+    byte-length: get() -> f64;
+  }
   resource error {
     name: get() -> string;
     message: get() -> string;
@@ -73,8 +84,12 @@ interface global {
   resource image-bitmap;
   resource node;
   resource object {
+    @overload(array-buffer)
+    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
     @overload(canvas)
     cast-from: static func(value: borrow<canvas>) -> option<object>;
+    @overload(data-view)
+    cast-from: static func(value: borrow<data-view>) -> option<object>;
     @overload(error)
     cast-from: static func(value: borrow<error>) -> option<object>;
     @overload(image-bitmap)
@@ -83,10 +98,18 @@ interface global {
     cast-from: static func(value: borrow<node>) -> option<object>;
     @overload(path2-D)
     cast-from: static func(value: borrow<path2-D>) -> option<object>;
+    @overload(uint8-array)
+    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
     @overload(window)
     cast-from: static func(value: borrow<window>) -> option<object>;
   }
   resource path2-D;
+  resource uint8-array {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
+    buffer: get() -> array-buffer;
+    set: func(source: list<u8>, offset: option<f64>) -> result<_, error>;
+    slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
+  }
   resource window;
   enum canvas-fill-rule {
     nonzero,

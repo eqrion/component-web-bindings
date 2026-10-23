@@ -5,6 +5,17 @@ package wasm:js;
 
 interface global {
   resource abort-signal;
+  resource array-buffer {
+    constructor(length: f64) -> result<array-buffer, error>;
+    byte-length: get() -> f64;
+    slice: func(begin: option<f64>, end: option<f64>) -> result<array-buffer, error>;
+  }
+  resource data-view {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, byte-length: option<f64>) -> result<data-view, error>;
+    buffer: get() -> array-buffer;
+    byte-offset: get() -> f64;
+    byte-length: get() -> f64;
+  }
   resource dictionaries {
     listen: func(options: option<add-event-listener-options>) -> result<_, error>;
     get: func(input: returned) -> result<returned, error>;
@@ -19,12 +30,24 @@ interface global {
   resource object {
     @overload(abort-signal)
     cast-from: static func(value: borrow<abort-signal>) -> option<object>;
+    @overload(array-buffer)
+    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
+    @overload(data-view)
+    cast-from: static func(value: borrow<data-view>) -> option<object>;
     @overload(dictionaries)
     cast-from: static func(value: borrow<dictionaries>) -> option<object>;
     @overload(error)
     cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(uint8-array)
+    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
     @overload(window)
     cast-from: static func(value: borrow<window>) -> option<object>;
+  }
+  resource uint8-array {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
+    buffer: get() -> array-buffer;
+    set: func(source: list<u8>, offset: option<f64>) -> result<_, error>;
+    slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
   }
   resource window;
   record add-event-listener-options {

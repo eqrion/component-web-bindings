@@ -1,9 +1,19 @@
-// dropped[buffer] Response.arrayBuffer: `ArrayBuffer` needs a prelude resource
 // warning[any-result] Response.json: a returned boolean or bigint `any` traps, or never reaches a promise's callback
 package wasm:js;
 
 interface global {
   use callback.{callback};
+  resource array-buffer {
+    constructor(length: f64) -> result<array-buffer, error>;
+    byte-length: get() -> f64;
+    slice: func(begin: option<f64>, end: option<f64>) -> result<array-buffer, error>;
+  }
+  resource data-view {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, byte-length: option<f64>) -> result<data-view, error>;
+    buffer: get() -> array-buffer;
+    byte-offset: get() -> f64;
+    byte-length: get() -> f64;
+  }
   resource error {
     name: get() -> string;
     message: get() -> string;
@@ -15,12 +25,18 @@ interface global {
     with-callback: func(cb: borrow<callback>) -> result<_, error>;
   }
   resource object {
+    @overload(array-buffer)
+    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
+    @overload(data-view)
+    cast-from: static func(value: borrow<data-view>) -> option<object>;
     @overload(error)
     cast-from: static func(value: borrow<error>) -> option<object>;
     @overload(fetch-event)
     cast-from: static func(value: borrow<fetch-event>) -> option<object>;
     @overload(response)
     cast-from: static func(value: borrow<response>) -> option<object>;
+    @overload(uint8-array)
+    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
     @overload(window)
     cast-from: static func(value: borrow<window>) -> option<object>;
   }
@@ -36,8 +52,16 @@ interface global {
     json: func() -> result<promise, error>;
     /// Returns a promise for class `fulfilled-optional-response-init`.
     init: func() -> result<promise, error>;
+    /// Returns a promise for class `fulfilled-array-buffer`.
+    array-buffer: func() -> result<promise, error>;
     /// Returns a promise for class `fulfilled`.
     closed: get() -> promise;
+  }
+  resource uint8-array {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
+    buffer: get() -> array-buffer;
+    set: func(source: list<u8>, offset: option<f64>) -> result<_, error>;
+    slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
   }
   resource window {
     /// Returns a promise for class `fulfilled-response`.
@@ -79,6 +103,7 @@ interface callback {
     promise-callback: static func(rep: u64) -> callback;
     fulfilled: static func(rep: u64) -> callback;
     fulfilled-any: static func(rep: u64) -> callback;
+    fulfilled-array-buffer: static func(rep: u64) -> callback;
     fulfilled-optional-response-init: static func(rep: u64) -> callback;
     fulfilled-response: static func(rep: u64) -> callback;
     fulfilled-response-list: static func(rep: u64) -> callback;
@@ -88,7 +113,7 @@ interface callback {
 }
 
 interface callbacks {
-  use global.{js-value-own, promise, response, response-init};
+  use global.{array-buffer, js-value-own, promise, response, response-init};
   resource promise-callback {
     constructor(rep: u64);
     call: func(p: promise) -> promise;
@@ -100,6 +125,10 @@ interface callbacks {
   resource fulfilled-any {
     constructor(rep: u64);
     call: func(value: option<js-value-own>);
+  }
+  resource fulfilled-array-buffer {
+    constructor(rep: u64);
+    call: func(value: array-buffer);
   }
   resource fulfilled-optional-response-init {
     constructor(rep: u64);

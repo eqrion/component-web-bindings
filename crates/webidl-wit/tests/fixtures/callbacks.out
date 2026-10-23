@@ -5,6 +5,11 @@ package wasm:js;
 
 interface global {
   use callback.{callback};
+  resource array-buffer {
+    constructor(length: f64) -> result<array-buffer, error>;
+    byte-length: get() -> f64;
+    slice: func(begin: option<f64>, end: option<f64>) -> result<array-buffer, error>;
+  }
   resource callbacks {
     /// `callback` expects class `event-listener`.
     add-event-listener: func(%type: string, callback: option<borrow<callback>>) -> result<_, error>;
@@ -21,6 +26,12 @@ interface global {
     /// `a` expects class `event-listener`.
     either: func(a: callback-or-string) -> result<_, error>;
   }
+  resource data-view {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, byte-length: option<f64>) -> result<data-view, error>;
+    buffer: get() -> array-buffer;
+    byte-offset: get() -> f64;
+    byte-length: get() -> f64;
+  }
   resource error {
     name: get() -> string;
     message: get() -> string;
@@ -29,8 +40,12 @@ interface global {
   resource HTML-element;
   resource node;
   resource object {
+    @overload(array-buffer)
+    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
     @overload(callbacks)
     cast-from: static func(value: borrow<callbacks>) -> option<object>;
+    @overload(data-view)
+    cast-from: static func(value: borrow<data-view>) -> option<object>;
     @overload(error)
     cast-from: static func(value: borrow<error>) -> option<object>;
     @overload(event)
@@ -39,8 +54,16 @@ interface global {
     cast-from: static func(value: borrow<HTML-element>) -> option<object>;
     @overload(node)
     cast-from: static func(value: borrow<node>) -> option<object>;
+    @overload(uint8-array)
+    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
     @overload(window)
     cast-from: static func(value: borrow<window>) -> option<object>;
+  }
+  resource uint8-array {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
+    buffer: get() -> array-buffer;
+    set: func(source: list<u8>, offset: option<f64>) -> result<_, error>;
+    slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
   }
   resource window {
     /// `callback` expects class `frame-request-callback`.
