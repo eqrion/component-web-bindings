@@ -10,7 +10,7 @@ The output targets the component JS-API (`design/mvp/JS-Reference.md`), plus the
 - `get`/`set` function sugar (📡 in `WIT.md`)
 - `@external-id` on interface items and resource members (🏷️ in `WIT.md`), carried into the instance type so `JSName` sees it
 - resource subtyping (unposted)
-- JS-API special-cased `cast`/`cast-from` resource members (proposed below)
+- JS-API special-cased `cast`/`cast-from`/`upcast` resource members (proposed below)
 
 The goal: when the JS-API binds the generated WIT against the real web platform, every import calls the right WebIDL member, with the right `this`, on JS values WebIDL accepts. Correctness is defined by the JS-API conversion rules, so every rule below is justified by what `ToJSValue`/`ToComponentValue` and `read the imports` actually do. Anything lossy or unsupported produces a diagnostic. Nothing is silently wrong.
 
@@ -130,7 +130,7 @@ This layout assumes wit-component prunes unused instance exports, so a component
 Each extension the output relies on can be turned off with `--features`. With `--features none` the output is valid WIT today, which keeps it checkable with wit-parser and wasmparser. `get`/`set` and `@external-id` count as base. When a proposal lands, its gate is turned on alone to see what it adds.
 
 Each gate has a fallback:
-- `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no upcasts, so an `element` can't be passed where a `borrow<node>` is expected.
+- `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no implicit upcasts, so an `element` can't be passed where a `borrow<node>` is expected. With `casts`, resources get an explicit `upcast` (see [casts](#casts-cast-cast-from-and-upcast)).
 - `unions`: unions that collapse to a single case are still emitted as that type. Others drop the member.
 - `overloads`: each overload gets a distinct label with the suffix appended (`draw-image-dx-dy`) and the same `@external-id("drawImage")`, which works with today's JS-API. Constructors can't be renamed, so only the first constructor is kept.
 - Extensions without a faithful fallback drop the members that need them, with a diagnostic. `callbacks` is one: its output is valid WIT today, but it needs the #743 builtin at runtime. `promises` is another, and it needs `callbacks` and `unions`.
@@ -389,28 +389,42 @@ Two downsides:
 - Destruction is GC-driven, so closure state lives until the JS function is collected, even after `removeEventListener`.
 - Creation makes a nested round trip into the guest. To avoid it, the guest could run `resource.new` itself and pass the handle index, with the builtin taking the handle out of the caller's table. That's faster, but it reaches into the guest's handle table. Probably not worth it unless creation shows up in profiles.
 
-## Downcasts: `cast` and `cast-from`
+## Casts: `cast`, `cast-from` and `upcast`
 
-Upcasts are free with subtyping. Downcasts need a runtime check, and the JS-API already has one: the brand check. Putting casts on the resources themselves (instead of a separate namespace) gives more ergonomic bindings, so the JS-API special-cases two member names:
+Upcasts are free with subtyping. Downcasts need a runtime check, and the JS-API already has one: the brand check. Putting casts on the resources themselves (instead of a separate namespace) gives more ergonomic bindings, so the JS-API special-cases these member names. They're emitted with the `casts` feature, and without it there are no downcasts.
 
 ```wit
 resource event-target {
-  cast: func() -> union<event-target, node, element, html-element, ...>;
+  cast: func() -> event-target-cast;
 }
 resource node: event-target {
   cast-from: static func(value: borrow<event-target>) -> option<node>;
 }
+union event-target-cast { HTML-element(HTML-element), element(element), text(text), node(node), event-target(event-target) }
 ```
 
 - `[static]r.cast-from` is a point-to-point downcast. The generator emits it on every resource that has a parent, and the param is the hierarchy root. Behavior: take `v` = `rep.[[JSValue]]`. If `brand check(v, R.[[ConstructorObject]])` passes, return `some` of a new host resource value of type `R` holding `v`. Otherwise return `none`. It never throws.
-- `[method]r.cast` returns the most specific subtype, which is what dynamic languages need to pick a wrapper class. It's emitted on hierarchy roots only, since subtypes reach it through upcasts.
-  - The result is a union of the root and all its transitive subtypes, with the most-derived types first. WebIDL has single inheritance, so the types that match form a chain, and the first match is the most specific.
+- `[method]r.cast` returns the most specific subtype, which is what dynamic languages need to pick a wrapper class. It's emitted on hierarchy roots that have subtypes, since subtypes reach it through upcasts.
+  - The result is the union `<root>-cast` of the root and all its transitive subtypes, with the most-derived types first (ties in name order). WebIDL has single inheritance, so the types that match form a chain, and the first match is the most specific.
   - The root itself is the last case, so a plain `new EventTarget()` still matches.
-- `read a scope of imports` implements these two names with brand checks if looking them up on the constructor yields nothing. The generator gives a diagnostic if a WebIDL member would map to `cast` or `cast-from`.
+  - It needs `unions`. Without them, `cast` is dropped with a diagnostic.
+- `read a scope of imports` implements these names with brand checks if looking them up on the constructor (or prototype) yields nothing. A WebIDL member with the same name as an emitted cast member is dropped with a `name-conflict` diagnostic. `MLGraphBuilder.cast` is fine, since `ML-graph-builder` has no subtypes and gets no `cast`.
 - These names and placements avoid strong-uniqueness conflicts, so the JS-API can match them exactly.
 - `cast`'s union has subtype-related resource cases, which #724 as proposed treats as indistinguishable. We'll relax union validation to allow them, with case order deciding.
-- The union is big: `event-target` and `node` have hundreds of transitive subtypes. It's computed over the types the [profile](#profiles) includes. We'll try this first and see how it goes.
-- There's no `object` top type. Interfaces with no parent stay roots.
+- The union is big: `event-target-cast` has 343 cases on Window. It's computed over the types the [profile](#profiles) includes. We'll try this first and see how it goes.
+- There's no `object` top type. Interfaces with no parent stay roots. `object` gets a `cast-from` overload per root instead, see [`any`](#any).
+
+Without subtyping, there are no implicit upcasts, so every resource with a parent also gets:
+
+```wit
+resource element {
+  upcast: func() -> node;
+}
+```
+
+- `[method]r.upcast` returns a new host resource value of the parent type holding the same `rep.[[JSValue]]`. It always succeeds, since the value already passed `R`'s brand check, so it returns the parent directly instead of an `option`. Deeper upcasts chain, which bindings can hide (`From<Element> for EventTarget`).
+- It targets the parent instead of the root, so passing an `element` to `append-child(borrow<node>)` takes one call.
+- `cast` and `cast-from` need no changes. The root's `cast` is copied into every descendant like other inherited members, and `cast-from`'s root param is reachable through upcasts.
 
 ## `any`
 
@@ -428,7 +442,7 @@ data: get() -> option<js-value-own>;               // result
 - WebIDL `object` lowers to the prelude resource `object`. It's not a supertype of other resources. Its brand check is a real object check (`v` is an Object), not `instanceof Object`, so objects from other realms (iframes) convert too. The JS-API needs to special-case this (gap).
 - In overload sets, `any` has every kind, so `f(DOMString)` and `f(any)` conflict.
 
-Without a top type, a guest can't pass an `element` where `any` is expected. The fix, once the `casts` feature exists: give `object` a `cast-from` overload per hierarchy root (`@overload(event-target) cast-from: static func(value: borrow<event-target>) -> option<object>`). Roots are unrelated, so the overloads are distinguishable, and the object brand check always passes.
+Without a top type, a guest can't pass an `element` where `any` is expected. With `casts` and `overloads`, `object` gets a `cast-from` overload per hierarchy root (`@overload(event-target) cast-from: static func(value: borrow<event-target>) -> option<object>`). Roots are unrelated, so the overloads are distinguishable, and the object brand check always passes.
 
 ## Promises
 
@@ -516,7 +530,7 @@ Docs: each item gets a `///` comment with the WebIDL name and spec link, from we
 5. `[get]` imports can't bind data properties. This blocks constants (`COLOR_BUFFER_BIT`), `Error.prototype.name` and an error's `message`. This is follow-up 6 in the reference.
 6. Enum strings that aren't labels (`"2d"`, `""`) and record fields that `CamelCase` can't produce have no `external-id` escape hatch.
 7. Resource imports with a missing constructor are LinkErrors (feature testing). Pruning doesn't help with `cast`: its union mentions every subtype, so using `cast` imports all of them. A missing constructor should instead give a resource whose brand check never matches.
-8. Special-cased `cast`/`cast-from` member imports.
+8. Special-cased `cast`/`cast-from`/`upcast` member imports.
 9. #724: union validation must allow subtype-related resource cases, with order deciding.
 10. No way to call a JS function (`callback`) from the guest with typed arguments. This blocks `new Promise`/`withResolvers`.
 11. The `object` resource needs a real object brand check instead of `instanceof Object`, which fails for cross-realm objects.
