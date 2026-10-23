@@ -16,6 +16,7 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
+  resource object;
   resource window;
   record add-event-listener-options {
     capture: option<bool>,

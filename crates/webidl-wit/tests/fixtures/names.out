@@ -14,6 +14,7 @@ interface global {
     %type: set(value: string) -> result<_, error>;
     %use: func(%from: string) -> result<_, error>;
   }
+  resource object;
   resource web-GL2-rendering-context {
     bind-buffer: func(target: u32) -> result<_, error>;
   }

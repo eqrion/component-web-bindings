@@ -26,6 +26,7 @@ interface global {
     dispatch-event: func(event: borrow<event>) -> result<bool, error>;
     create: static func() -> result<event-target, error>;
   }
+  resource object;
   resource overloads {
     constructor() -> result<overloads, error>;
     @external-id("f")

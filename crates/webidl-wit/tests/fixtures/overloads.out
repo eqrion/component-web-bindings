@@ -1,5 +1,4 @@
 // dropped[overload-conflict] Canvas.indistinguishable: overload 2 is indistinguishable from overload 1
-// dropped[any] Canvas.partlyUnsupported: overload 2: `any` isn't supported yet
 package wasm:js;
 
 interface global {
@@ -60,7 +59,12 @@ interface global {
     @overload(n4)
     @external-id("log")
     log: static func(first: string, rest1: string, rest2: string, rest3: string, rest4: string) -> result<_, error>;
+    @overload(none)
+    @external-id("partlyUnsupported")
     partly-unsupported: func(a: string) -> result<_, error>;
+    @overload(b)
+    @external-id("partlyUnsupported")
+    partly-unsupported: func(a: option<js-value>, b: option<js-value>) -> result<_, error>;
   }
   resource error {
     name: get() -> string;
@@ -68,11 +72,17 @@ interface global {
   }
   resource image-bitmap;
   resource node;
+  resource object;
   resource path2-D;
   resource window;
   enum canvas-fill-rule {
     nonzero,
     evenodd,
+  }
+  union js-value {
+    object(borrow<object>),
+    %string(string),
+    %f64(f64),
   }
   union node-or-string {
     node(borrow<node>),

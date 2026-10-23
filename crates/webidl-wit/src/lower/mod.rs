@@ -19,6 +19,10 @@ use crate::idl::{self, Argument, Defs, ExtAttrs, Member, MemberKind, Special};
 use crate::names::{self, Case, Item, Name, Scope};
 use crate::wit::{self, Func, FuncKind};
 
+/// Prelude definitions for the ECMAScript `object` and `any` types.
+const OBJECT: &str = "Object";
+const JS_VALUE: &str = "JsValue";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pos {
     Param,
@@ -58,9 +62,7 @@ struct Uses {
 /// Why a WebIDL type can't be lowered (yet).
 #[derive(Clone, Debug)]
 enum Unsupported {
-    Any,
     Undefined,
-    Object,
     Symbol,
     Promise,
     Union,
@@ -83,9 +85,7 @@ impl Unsupported {
     fn kind(&self) -> &'static str {
         match self {
             Unsupported::Dictionary(_, inner) | Unsupported::Callback(_, inner) => inner.kind(),
-            Unsupported::Any => "any",
             Unsupported::Undefined => "undefined",
-            Unsupported::Object => "object",
             Unsupported::Symbol => "symbol",
             Unsupported::Promise => "promise",
             Unsupported::Union => "union",
@@ -105,9 +105,7 @@ impl Unsupported {
 impl fmt::Display for Unsupported {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Unsupported::Any => write!(f, "`any` isn't supported yet"),
             Unsupported::Undefined => write!(f, "`undefined` is only supported as a return type"),
-            Unsupported::Object => write!(f, "`object` needs the prelude resource"),
             Unsupported::Symbol => write!(f, "`symbol` is unsupported"),
             Unsupported::Promise => write!(f, "`Promise` isn't supported yet"),
             Unsupported::Union => write!(f, "unions need the `unions` feature"),
@@ -746,6 +744,36 @@ impl Lower<'_> {
         uses.mark_all(self, &l.marks);
         for (t, pos) in &l.marks {
             self.report_unions(&l.item, t, *pos, diags);
+            if *pos == Pos::Result {
+                self.report_any(&l.item, t, diags);
+            }
+        }
+    }
+
+    /// Warns about a returned `any`, since `js-value` has no case for
+    /// booleans and bigints.
+    fn report_any(&self, item: &str, t: &idl::Type, diags: &mut Diagnostics) {
+        if self.has_any(t) {
+            diags.warning(
+                "any-result",
+                item,
+                "a returned boolean or bigint `any` traps",
+            );
+        }
+    }
+
+    /// Whether `t` contains `any`, not counting dictionary fields.
+    fn has_any(&self, t: &idl::Type) -> bool {
+        use idl::Type as T;
+        match t {
+            T::Any => true,
+            T::Sequence(t) | T::FrozenArray(t) | T::ObservableArray(t) | T::Nullable(t) => {
+                self.has_any(t)
+            }
+            T::Record(_, t) => self.has_any(t),
+            T::Union(ts) => ts.iter().any(|t| self.has_any(t)),
+            T::Named(n) => self.defs.typedefs.get(n).is_some_and(|t| self.has_any(t)),
+            _ => false,
         }
     }
 
@@ -829,7 +857,7 @@ impl Lower<'_> {
     ) -> Result<wit::Type, Unsupported> {
         use idl::Type as T;
         Ok(match t {
-            T::Any => return Err(Unsupported::Any),
+            T::Any => self.named(JS_VALUE, pos, stack)?,
             T::Undefined => return Err(Unsupported::Undefined),
             T::Boolean => wit::Type::Bool,
             T::Byte => wit::Type::S8,
@@ -843,7 +871,7 @@ impl Lower<'_> {
             T::Double => wit::Type::F64,
             T::BigInt => wit::Type::S64,
             T::DOMString | T::USVString | T::ByteString => wit::Type::String,
-            T::Object => return Err(Unsupported::Object),
+            T::Object => self.named(OBJECT, pos, stack)?,
             T::Symbol => return Err(Unsupported::Symbol),
             T::Sequence(t) | T::FrozenArray(t) | T::ObservableArray(t) => {
                 wit::Type::List(Box::new(self.ty_in(t, pos, stack)?))
@@ -1262,6 +1290,9 @@ impl Lower<'_> {
                     );
                 }
                 self.report_unions(&item, &member.ty, pos, diags);
+                if usage.result {
+                    self.report_any(&item, &member.ty, diags);
+                }
                 docs.extend(self.class_doc(&format!("`{field}` expects"), &member.ty));
                 fields.push((field, if member.required { t } else { option(t) }));
             }

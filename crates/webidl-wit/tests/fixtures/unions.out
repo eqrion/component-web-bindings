@@ -1,5 +1,5 @@
 // dropped[union-conflict] Unions.resultConflict: returned union: `f64` is indistinguishable from `s64`
-// dropped[object] Unions.resultUnsupported: `object` needs the prelude resource
+// dropped[promise] Unions.resultUnsupported: `Promise` isn't supported yet
 // dropped[union-case] Unions.conflict: case dropped: `s32` is indistinguishable from `bool`
 // dropped[union-case] Unions.enumConflict: case dropped: `string` is indistinguishable from `mode`
 // dropped[union-case] Unions.droppedCase: case dropped: `Promise` isn't supported yet
@@ -13,6 +13,7 @@ interface global {
   }
   resource event;
   resource node;
+  resource object;
   resource request;
   resource unions {
     simple: func(a: string-or-s32) -> result<_, error>;

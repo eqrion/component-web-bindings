@@ -1,4 +1,3 @@
-// dropped[any] Callbacks.onclick: callback `EventHandlerNonNull`: `any` isn't supported yet
 // dropped[callback] Callbacks.twoOps: callback `TwoOps`: callback interfaces need exactly one operation
 // dropped[callback] Callbacks.function: callback `Function`: variadic arguments aren't supported
 // dropped[callback] Callbacks.define: callback `CustomElementConstructor`: constructors aren't supported
@@ -15,6 +14,10 @@ interface global {
     filter: get() -> option<callback>;
     /// `value` expects class `node-filter`.
     filter: set(value: option<callback>) -> result<_, error>;
+    /// Returns class `event-handler-non-null`.
+    onclick: get() -> option<callback>;
+    /// `value` expects class `event-handler-non-null`.
+    onclick: set(value: option<callback>) -> result<_, error>;
     /// `a` expects class `event-listener`.
     either: func(a: callback-or-string) -> result<_, error>;
   }
@@ -25,6 +28,7 @@ interface global {
   resource event;
   resource HTML-element;
   resource node;
+  resource object;
   resource window {
     /// `callback` expects class `frame-request-callback`.
     request-animation-frame: func(callback: borrow<callback>) -> result<u32, error>;
@@ -39,6 +43,11 @@ interface global {
     callback(borrow<callback>),
     %string(string),
   }
+  union js-value-own {
+    object(object),
+    %string(string),
+    %f64(f64),
+  }
 }
 
 interface scope {
@@ -50,6 +59,7 @@ interface scope {
 
 interface callback {
   resource callback {
+    event-handler-non-null: static func(rep: u64) -> callback;
     event-listener: static func(rep: u64) -> callback;
     frame-request-callback: static func(rep: u64) -> callback;
     nested: static func(rep: u64) -> callback;
@@ -59,7 +69,11 @@ interface callback {
 
 interface callbacks {
   use callback.{callback};
-  use global.{event, init, node};
+  use global.{event, init, js-value-own, node};
+  resource event-handler-non-null {
+    constructor(rep: u64);
+    call: func(event: event) -> option<js-value-own>;
+  }
   resource event-listener {
     constructor(rep: u64);
     call: func(event: event);

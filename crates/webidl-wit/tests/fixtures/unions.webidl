@@ -36,6 +36,6 @@ interface Unions {
   (double or boolean) resultLossy();
   (bigint or double) resultConflict();
   (Event or undefined) withUndefined();
-  (DOMString or object) resultUnsupported();
+  (DOMString or Promise<undefined>) resultUnsupported();
   attribute (Node or DOMString) settable;
 };

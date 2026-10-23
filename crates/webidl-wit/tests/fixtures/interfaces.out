@@ -28,6 +28,7 @@ interface global {
     exposed-partial: get() -> string;
     child-element-count: get() -> u32;
   }
+  resource object;
   resource URL {
     href: get() -> string;
     href: set(value: string) -> result<_, error>;

@@ -10,6 +10,7 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
+  resource object;
   resource window {
     document: get() -> document;
     name: get() -> string;

@@ -7,6 +7,7 @@ interface global {
     message: get() -> string;
   }
   resource event;
+  resource object;
   resource window;
 }
 

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::callbacks::CALLBACK;
-use super::{Lower, Pos, Unsupported, option, referenced_types};
+use super::{JS_VALUE, Lower, OBJECT, Pos, Unsupported, option, referenced_types};
 use crate::idl::Type as T;
 use crate::names;
 use crate::wit;
@@ -169,6 +169,7 @@ impl Lower<'_> {
                 self.flatten_union(t, out, nullable);
             }
             T::Undefined => *nullable = true,
+            T::Any => self.flatten_union(&self.defs.typedefs[JS_VALUE], out, nullable),
             T::Named(n) if !BUFFER_TYPEDEFS.contains(&n.as_str()) => {
                 match self.defs.typedefs.get(n) {
                     Some(target @ (T::Union(_) | T::Nullable(_) | T::Named(_))) => {
@@ -211,6 +212,7 @@ impl Lower<'_> {
                 Kind::List
             }
             T::Named(n) if n == "WindowProxy" => Kind::Resource("Window".into()),
+            T::Object => Kind::Resource(OBJECT.into()),
             T::Named(n) if self.resources.contains_key(n) => Kind::Resource(n.clone()),
             T::Named(n) if self.classes.contains_key(n) => Kind::Resource(CALLBACK.into()),
             T::Named(n) if self.defs.enums.contains_key(n) => Kind::String,

@@ -8,6 +8,7 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
+  resource object;
   resource types {
     primitives: func(a: bool, b: s8, c: u8, d: s16, e: u16, f: s32, g: u32, h: f64, i: f64, j: f32, k: f64, l: s64) -> result<_, error>;
     strings: func(a: string, b: string, c: string) -> result<_, error>;

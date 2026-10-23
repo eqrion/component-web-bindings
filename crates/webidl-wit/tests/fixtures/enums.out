@@ -9,6 +9,7 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
+  resource object;
   resource window;
   /// One of "", "2d", "text/html".
   type bad-labels = string;

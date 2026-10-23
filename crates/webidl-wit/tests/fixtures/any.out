@@ -1,0 +1,90 @@
+// dropped[overload-conflict] Any.overloaded: overload 2 is indistinguishable from overload 1
+// warning[any-result] Any.result: a returned boolean or bigint `any` traps
+// warning[any-result] Any.list: a returned boolean or bigint `any` traps
+// warning[any-result] Any.settable: a returned boolean or bigint `any` traps
+// warning[any-result] MessageInit.data: a returned boolean or bigint `any` traps
+package wasm:js;
+
+interface global {
+  use callback.{callback};
+  resource any {
+    param: func(a: option<js-value>, b: option<js-value>, c: borrow<object>) -> result<_, error>;
+    %result: func() -> result<option<js-value-own>, error>;
+    %list: get() -> list<option<js-value-own>>;
+    settable: get() -> option<js-value-own>;
+    settable: set(value: option<js-value-own>) -> result<_, error>;
+    object-result: func() -> result<object, error>;
+    message: func(init: message-init) -> result<message-init, error>;
+    /// Returns class `event-handler-non-null`.
+    onclick: get() -> option<callback>;
+    /// `value` expects class `event-handler-non-null`.
+    onclick: set(value: option<callback>) -> result<_, error>;
+    overloaded: func(a: string) -> result<_, error>;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource event;
+  resource object;
+  resource window;
+  record message-init {
+    data: option<js-value-own>,
+  }
+  union js-value {
+    object(borrow<object>),
+    %string(string),
+    %f64(f64),
+  }
+  union js-value-own {
+    object(object),
+    %string(string),
+    %f64(f64),
+  }
+}
+
+interface scope {
+}
+
+interface console {
+  use global.{error, js-value};
+  @overload(n0)
+  @external-id("log")
+  log: func() -> result<_, error>;
+  @overload(n1)
+  @external-id("log")
+  log: func(data1: option<js-value>) -> result<_, error>;
+  @overload(n2)
+  @external-id("log")
+  log: func(data1: option<js-value>, data2: option<js-value>) -> result<_, error>;
+  @overload(n3)
+  @external-id("log")
+  log: func(data1: option<js-value>, data2: option<js-value>, data3: option<js-value>) -> result<_, error>;
+  @overload(n4)
+  @external-id("log")
+  log: func(data1: option<js-value>, data2: option<js-value>, data3: option<js-value>, data4: option<js-value>) -> result<_, error>;
+}
+
+interface callback {
+  resource callback {
+    event-handler-non-null: static func(rep: u64) -> callback;
+  }
+}
+
+interface callbacks {
+  use global.{event, js-value-own};
+  resource event-handler-non-null {
+    constructor(rep: u64);
+    call: func(event: event) -> option<js-value-own>;
+  }
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+  @external-id("wasm:js/global/console")
+  import console: console;
+  import callback;
+  export callbacks: callbacks;
+}
