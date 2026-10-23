@@ -72,8 +72,8 @@ interface scope {
 }
 
 interface console {
-  use global.{any};
-  @overload(n1) log: func(data: any);   // unrolled variadic, see variadics
+  use global.{js-value};
+  @overload(n1) log: func(data1: option<js-value>);   // unrolled variadic, see variadics
 }
 
 interface callback {
@@ -256,7 +256,7 @@ An enum reachable from a result also becomes `string`. Specs add enum values ove
 
 Some JS types aren't in WebIDL. A hand-written `.webidl` prelude declares them so they go through the same pipeline: `Object`, `Error`, `ArrayBuffer`, `Uint8Array` (and friends), and maybe `Promise`. It also declares names specs use but define in prose, like `typedef DOMString CSSOMString`. `[LegacyWindowAlias]` names (`SVGPoint` for `DOMPoint`) become typedefs automatically.
 
-They become resources with `instanceof` brand checks. `Error` gets `name`/`message`. `ArrayBuffer` gets a constructor, `byteLength` and `slice`. `Uint8Array` gets `constructor(buffer)`, `set(list<u8>)` and `slice() -> list<u8>`.
+They become resources with `instanceof` brand checks, except `Object` (see [`any`](#any)). `typedef ... JsValue` defines what `any` lowers to. `Error` gets `name`/`message`. `ArrayBuffer` gets a constructor, `byteLength` and `slice`. `Uint8Array` gets `constructor(buffer)`, `set(list<u8>)` and `slice() -> list<u8>`.
 
 ## Interfaces to resources
 
@@ -414,16 +414,21 @@ resource node: event-target {
 
 ## `any`
 
-The JS-API has no `any` type. The default proposal:
+The JS-API has no `any` type. The prelude declares `typedef (object or DOMString or unrestricted double)? JsValue`, and `any` lowers like it, so it follows the [union](#unions-724) rules:
 
 ```wit
-type any = option<js-value>;
-union js-value { object(own<object>), string(string), number(f64) }
+union js-value { object(borrow<object>), %string(string), %f64(f64) }
+union js-value-own { object(object), %string(string), %f64(f64) }
+log: func(data1: option<js-value>);                // param
+data: get() -> option<js-value-own>;               // result
 ```
 
-Booleans and bigints are dropped, because #724 treats them as indistinguishable from numbers. This is fine for `console.log`-style params. As a result type it's worse: a returned boolean traps. `object` is a prelude resource for global `Object`, not a supertype of other resources.
+- `null` and `undefined` become `none`. `optional any` collapses to the same `option`.
+- Booleans and bigints are left out, because #724 treats them as indistinguishable from numbers. This is fine for `console.log`-style params. As a result type it's worse: a returned boolean traps, so every result that contains `any` (including fields of returned dictionaries) gets an `any-result` warning. A callback `call` result is produced by the guest, so it never traps.
+- WebIDL `object` lowers to the prelude resource `object`. It's not a supertype of other resources. Its brand check is a real object check (`v` is an Object), not `instanceof Object`, so objects from other realms (iframes) convert too. The JS-API needs to special-case this (gap).
+- In overload sets, `any` has every kind, so `f(DOMString)` and `f(any)` conflict.
 
-Without a top type, a guest can't pass an `element` where `any` is expected. The fix: give `object` a `cast-from` overload per hierarchy root (`@overload(event-target) cast-from: static func(value: borrow<event-target>) -> option<object>`). Roots are unrelated, so the overloads are distinguishable. The brand check is `instanceof Object`, so it always passes for same-realm values.
+Without a top type, a guest can't pass an `element` where `any` is expected. The fix, once the `casts` feature exists: give `object` a `cast-from` overload per hierarchy root (`@overload(event-target) cast-from: static func(value: borrow<event-target>) -> option<object>`). Roots are unrelated, so the overloads are distinguishable, and the object brand check always passes.
 
 ## Promises
 
@@ -507,6 +512,7 @@ Docs: each item gets a `///` comment with the WebIDL name and spec link, from we
 8. Special-cased `cast`/`cast-from` member imports.
 9. #724: union validation must allow subtype-related resource cases, with order deciding.
 10. No way to call a JS function (`callback`) from the guest with typed arguments. This blocks `new Promise`/`withResolvers`.
+11. The `object` resource needs a real object brand check instead of `instanceof Object`, which fails for cross-realm objects.
 
 ## Open questions
 
