@@ -15,6 +15,9 @@ pub struct Features {
     /// distinct labels with the operation as their external-id, and only the
     /// first constructor is kept.
     pub overloads: bool,
+    /// The `wasm:js/callback` builtin (revised component-model #743). Without
+    /// it, members that use callback types are dropped.
+    pub callbacks: bool,
 }
 
 impl Features {
@@ -22,11 +25,13 @@ impl Features {
         subtyping: true,
         unions: true,
         overloads: true,
+        callbacks: true,
     };
     pub const NONE: Features = Features {
         subtyping: false,
         unions: false,
         overloads: false,
+        callbacks: false,
     };
 }
 
@@ -52,6 +57,7 @@ impl FromStr for Features {
                 "subtyping" => features.subtyping = true,
                 "unions" => features.unions = true,
                 "overloads" => features.overloads = true,
+                "callbacks" => features.callbacks = true,
                 _ => return Err(format!("unknown feature `{name}`")),
             }
         }

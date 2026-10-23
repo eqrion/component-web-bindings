@@ -1,0 +1,87 @@
+// dropped[any] Callbacks.onclick: callback `EventHandlerNonNull`: `any` isn't supported yet
+// dropped[callback] Callbacks.twoOps: callback `TwoOps`: callback interfaces need exactly one operation
+// dropped[callback] Callbacks.function: callback `Function`: variadic arguments aren't supported
+// dropped[callback] Callbacks.define: callback `CustomElementConstructor`: constructors aren't supported
+package wasm:js;
+
+interface global {
+  use callback.{callback};
+  resource callbacks {
+    /// `callback` expects class `event-listener`.
+    add-event-listener: func(%type: string, callback: option<borrow<callback>>) -> result<_, error>;
+    /// `callback` expects class `nested`.
+    nested: func(callback: borrow<callback>) -> result<_, error>;
+    /// Returns class `node-filter`.
+    filter: get() -> option<callback>;
+    /// `value` expects class `node-filter`.
+    filter: set(value: option<callback>) -> result<_, error>;
+    /// `a` expects class `event-listener`.
+    either: func(a: callback-or-string) -> result<_, error>;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource event;
+  resource HTML-element;
+  resource node;
+  resource window {
+    /// `callback` expects class `frame-request-callback`.
+    request-animation-frame: func(callback: borrow<callback>) -> result<u32, error>;
+  }
+  /// `onframe` expects class `frame-request-callback`.
+  /// `filter` expects class `node-filter`.
+  record init {
+    onframe: option<callback>,
+    filter: option<callback>,
+  }
+  union callback-or-string {
+    callback(borrow<callback>),
+    %string(string),
+  }
+}
+
+interface scope {
+  use callback.{callback};
+  use global.{error};
+  /// `callback` expects class `frame-request-callback`.
+  request-animation-frame: func(callback: borrow<callback>) -> result<u32, error>;
+}
+
+interface callback {
+  resource callback {
+    event-listener: static func(rep: u64) -> callback;
+    frame-request-callback: static func(rep: u64) -> callback;
+    nested: static func(rep: u64) -> callback;
+    node-filter: static func(rep: u64) -> callback;
+  }
+}
+
+interface callbacks {
+  use callback.{callback};
+  use global.{event, init, node};
+  resource event-listener {
+    constructor(rep: u64);
+    call: func(event: event);
+  }
+  resource frame-request-callback {
+    constructor(rep: u64);
+    call: func(time: f64);
+  }
+  resource nested {
+    constructor(rep: u64);
+    call: func(inner: callback, init: init);
+  }
+  resource node-filter {
+    constructor(rep: u64);
+    call: func(node: node) -> u16;
+  }
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+  import callback;
+  export callbacks: callbacks;
+}

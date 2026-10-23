@@ -9,7 +9,6 @@ interface Event {};
 
 typedef (Request or USVString) RequestInfo;
 typedef (ArrayBuffer or ArrayBufferView) BufferSource;
-callback EventListener = undefined ();
 enum Mode { "a", "b" };
 
 dictionary Options {
@@ -33,7 +32,7 @@ interface Unions {
   undefined field(WithUnion w);
   undefined conflict((boolean or long) a);
   undefined enumConflict((Mode or DOMString) a);
-  undefined droppedCase((DOMString or EventListener) a);
+  undefined droppedCase((DOMString or Promise<undefined>) a);
   (double or boolean) resultLossy();
   (bigint or double) resultConflict();
   (Event or undefined) withUndefined();

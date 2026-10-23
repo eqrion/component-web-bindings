@@ -1,7 +1,6 @@
 // dropped[any] Unsupported.any: `any` isn't supported yet
 // dropped[object] Unsupported.object: `object` needs the prelude resource
 // dropped[promise] Unsupported.promise: `Promise` isn't supported yet
-// dropped[callback] Unsupported.callback: callback `EventListener` isn't supported yet
 // dropped[buffer] Unsupported.arrayBuffer: `ArrayBuffer` needs a prelude resource
 package wasm:js;
 
@@ -10,7 +9,6 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
-  resource event;
   resource unsupported;
   resource window;
 }

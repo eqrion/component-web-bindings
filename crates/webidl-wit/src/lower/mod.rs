@@ -1,5 +1,6 @@
 //! Lowering resolved WebIDL definitions to the WIT model.
 
+mod callbacks;
 mod overloads;
 mod unions;
 
@@ -7,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
+use callbacks::{CALLBACK, CALLBACKS, Class};
 use overloads::OverloadSet;
 use unions::{BUFFER_TYPEDEFS, Note, is_union};
 
@@ -45,15 +47,16 @@ impl Usage {
     }
 }
 
-/// Dictionaries and enums reachable from emitted signatures.
+/// Dictionaries, enums and callback types reachable from emitted signatures.
 #[derive(Default)]
 struct Uses {
     dictionaries: BTreeMap<String, Usage>,
     enums: BTreeMap<String, Usage>,
+    callbacks: BTreeSet<String>,
 }
 
 /// Why a WebIDL type can't be lowered (yet).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Unsupported {
     Any,
     Undefined,
@@ -61,7 +64,9 @@ enum Unsupported {
     Symbol,
     Promise,
     Union,
-    Callback(String),
+    Callbacks,
+    Callback(String, Box<Unsupported>),
+    CallbackShape(&'static str),
     AsyncSequence,
     RecordParam,
     BufferResult(String),
@@ -77,14 +82,14 @@ enum Unsupported {
 impl Unsupported {
     fn kind(&self) -> &'static str {
         match self {
-            Unsupported::Dictionary(_, inner) => inner.kind(),
+            Unsupported::Dictionary(_, inner) | Unsupported::Callback(_, inner) => inner.kind(),
             Unsupported::Any => "any",
             Unsupported::Undefined => "undefined",
             Unsupported::Object => "object",
             Unsupported::Symbol => "symbol",
             Unsupported::Promise => "promise",
             Unsupported::Union => "union",
-            Unsupported::Callback(_) => "callback",
+            Unsupported::Callbacks | Unsupported::CallbackShape(_) => "callback",
             Unsupported::AsyncSequence => "async-sequence",
             Unsupported::RecordParam => "record-param",
             Unsupported::BufferResult(_) | Unsupported::Buffer(_) => "buffer",
@@ -107,7 +112,9 @@ impl fmt::Display for Unsupported {
             Unsupported::Promise => write!(f, "`Promise` isn't supported yet"),
             Unsupported::Union => write!(f, "unions need the `unions` feature"),
             Unsupported::UnionConflict(c) => write!(f, "returned union: {c}"),
-            Unsupported::Callback(n) => write!(f, "callback `{n}` isn't supported yet"),
+            Unsupported::Callbacks => write!(f, "callbacks need the `callbacks` feature"),
+            Unsupported::Callback(n, inner) => write!(f, "callback `{n}`: {inner}"),
+            Unsupported::CallbackShape(reason) => f.write_str(reason),
             Unsupported::AsyncSequence => write!(f, "`async_sequence` is unsupported"),
             Unsupported::RecordParam => {
                 write!(f, "`record<K, V>` params read an empty object (JS-API gap)")
@@ -131,6 +138,7 @@ struct Signature {
     params: Vec<(String, wit::Type)>,
     result: wit::Type,
     marks: Vec<(idl::Type, Pos)>,
+    docs: Vec<String>,
 }
 
 /// A lowered function, plus the WebIDL types it uses so we can mark
@@ -153,6 +161,8 @@ struct Lower<'a> {
     unions: RefCell<BTreeMap<String, Vec<(String, wit::Type)>>>,
     /// Names that two structurally different unions lowered to.
     union_conflicts: RefCell<BTreeSet<String>>,
+    /// Callback classes, by WebIDL callback name.
+    classes: BTreeMap<String, Result<Class, Unsupported>>,
 }
 
 pub fn lower(
@@ -183,8 +193,12 @@ pub fn lower(
         error: String::new(),
         unions: RefCell::default(),
         union_conflicts: RefCell::default(),
+        classes: BTreeMap::new(),
     };
     let mut global_scope = Scope::default();
+    if features.callbacks {
+        global_scope.insert(Item::Plain(CALLBACK));
+    }
     for (name, interface) in &defs.interfaces {
         if !lower.exposed(&interface.ext) {
             continue;
@@ -232,6 +246,9 @@ pub fn lower(
         return None;
     };
     lower.error = error.label.clone();
+    if features.callbacks {
+        lower.lower_classes();
+    }
 
     let mut uses = Uses::default();
     let mut global_interface = wit::Interface {
@@ -338,14 +355,17 @@ pub fn lower(
     uses.propagate(&lower);
     lower.dictionaries(&uses, &mut global_interface, &mut global_scope, diags);
     lower.enums(&uses, &mut global_interface, &mut global_scope, diags);
+    let callbacks = lower.callback_interfaces(&uses, diags);
 
     // Unions are registered while lowering, including for members that were
     // later dropped, so only emit the referenced ones.
     let mut referenced = BTreeSet::new();
     let namespace_interfaces = namespaces.iter().map(|(_, i, _)| i);
+    let export = callbacks.iter().map(|(_, export, _)| export);
     for i in [&global_interface, &scope]
         .into_iter()
         .chain(namespace_interfaces)
+        .chain(export)
     {
         interface_refs(i, &mut referenced);
     }
@@ -372,28 +392,52 @@ pub fn lower(
         });
     }
 
+    let mut global_refs = BTreeSet::new();
+    interface_refs(&global_interface, &mut global_refs);
+    if global_refs.contains(CALLBACK) {
+        global_interface.uses.push(wit::Use {
+            interface: CALLBACK.into(),
+            names: vec![(CALLBACK.into(), None)],
+        });
+    }
+
     let mut imports = vec![
-        wit::WorldImport {
+        wit::WorldItem {
             name: None,
             external_id: None,
             interface: "global".into(),
         },
-        wit::WorldImport {
+        wit::WorldItem {
             name: Some("scope".into()),
             external_id: Some("wasm:js/global".into()),
             interface: "scope".into(),
         },
     ];
-    use_globals(&mut scope, &mut scope_names);
+    let mut exports = Vec::new();
+    use_types(&mut scope, &mut scope_names);
     let mut interfaces = vec![global_interface, scope];
     for (name, mut interface, mut names) in namespaces {
-        use_globals(&mut interface, &mut names);
-        imports.push(wit::WorldImport {
+        use_types(&mut interface, &mut names);
+        imports.push(wit::WorldItem {
             name: Some(interface.name.clone()),
             external_id: Some(format!("wasm:js/global/{name}")),
             interface: interface.name.clone(),
         });
         interfaces.push(interface);
+    }
+    if let Some((import, mut export, mut names)) = callbacks {
+        use_types(&mut export, &mut names);
+        imports.push(wit::WorldItem {
+            name: None,
+            external_id: None,
+            interface: CALLBACK.into(),
+        });
+        exports.push(wit::WorldItem {
+            name: Some(CALLBACKS.into()),
+            external_id: None,
+            interface: CALLBACKS.into(),
+        });
+        interfaces.extend([import, export]);
     }
 
     Some(wit::Package {
@@ -402,28 +446,23 @@ pub fn lower(
         world: wit::World {
             name: names::unobservable(global),
             imports,
+            exports,
         },
     })
 }
 
-/// Adds `use global.{...}` for every type `interface` references, aliasing
-/// types whose names conflict with the interface's own names.
-fn use_globals(interface: &mut wit::Interface, scope: &mut Scope) {
+/// Adds a `use` for every type `interface` references, from `callback` for
+/// the callback resource and `global` otherwise. Types whose names conflict
+/// with the interface's own names are aliased.
+fn use_types(interface: &mut wit::Interface, scope: &mut Scope) {
     let mut referenced = BTreeSet::new();
-    for f in &interface.funcs {
-        for (_, t) in &f.params {
-            referenced_types(t, &mut referenced);
-        }
-        if let Some(t) = &f.result {
-            referenced_types(t, &mut referenced);
-        }
-    }
-    if referenced.is_empty() {
-        return;
-    }
+    interface_refs(interface, &mut referenced);
     let mut renames = HashMap::new();
-    let mut names = Vec::new();
+    let mut uses: BTreeMap<&str, Vec<(String, Option<String>)>> = BTreeMap::new();
     for name in referenced {
+        let names = uses
+            .entry(if name == CALLBACK { CALLBACK } else { "global" })
+            .or_default();
         if scope.insert(Item::Plain(&name)) {
             names.push((name, None));
             continue;
@@ -441,18 +480,21 @@ fn use_globals(interface: &mut wit::Interface, scope: &mut Scope) {
         renames.insert(name.clone(), alias.clone());
         names.push((name, Some(alias)));
     }
-    for f in &mut interface.funcs {
-        for (_, t) in &mut f.params {
-            rename_types(t, &renames);
-        }
-        if let Some(t) = &mut f.result {
+    let members = interface.types.iter_mut().flat_map(|t| match t {
+        wit::TypeDef::Resource(r) => r.members.as_mut_slice(),
+        _ => &mut [],
+    });
+    for f in members.chain(&mut interface.funcs) {
+        for t in f.params.iter_mut().map(|(_, t)| t).chain(&mut f.result) {
             rename_types(t, &renames);
         }
     }
-    interface.uses.push(wit::Use {
-        interface: "global".into(),
-        names,
-    });
+    interface
+        .uses
+        .extend(uses.into_iter().map(|(source, names)| wit::Use {
+            interface: source.into(),
+            names,
+        }));
 }
 
 /// Every type name `interface` references.
@@ -614,6 +656,9 @@ impl Uses {
             T::Named(n) if lower.defs.enums.contains_key(n) => {
                 self.enums.entry(n.clone()).or_default().add(pos)
             }
+            T::Named(n) if lower.classes.get(n).is_some_and(Result::is_ok) => {
+                self.callbacks.insert(n.clone())
+            }
             T::Named(n) => match lower.defs.typedefs.get(n) {
                 Some(t) => self.mark(lower, t, pos),
                 None => false,
@@ -622,7 +667,8 @@ impl Uses {
         }
     }
 
-    /// Marks everything reachable through dictionary fields.
+    /// Marks everything reachable through dictionary fields and callback
+    /// signatures.
     fn propagate(&mut self, lower: &Lower<'_>) {
         loop {
             let mut changed = false;
@@ -632,6 +678,13 @@ impl Uses {
                         if lower.ty(&member.ty, pos).is_ok() {
                             changed |= self.mark(lower, &member.ty, pos);
                         }
+                    }
+                }
+            }
+            for name in self.callbacks.clone() {
+                if let Ok(class) = &lower.classes[&name] {
+                    for (t, pos) in &class.marks {
+                        changed |= self.mark(lower, t, *pos);
                     }
                 }
             }
@@ -874,7 +927,7 @@ impl Lower<'_> {
         if self.defs.callbacks.contains_key(name)
             || self.defs.callback_interfaces.contains_key(name)
         {
-            return Err(Unsupported::Callback(name.into()));
+            return self.callback(name, pos);
         }
         Err(Unsupported::Unknown(name.into()))
     }
@@ -963,14 +1016,18 @@ impl Lower<'_> {
         }
         let mut params = Vec::new();
         let mut marks = Vec::new();
+        let mut docs = Vec::new();
         for a in &args[..end] {
-            params.push(self.arg(item, a, diags)?);
+            let param = self.arg(item, a, diags)?;
+            docs.extend(self.class_doc(&format!("`{}` expects", param.0), &a.ty));
+            params.push(param);
             marks.push((a.ty.clone(), Pos::Param));
         }
         let ok = match ret {
             idl::Type::Undefined => None,
             t => {
                 marks.push((t.clone(), Pos::Result));
+                docs.extend(self.class_doc("Returns", t));
                 Some(Box::new(self.ty(t, Pos::Result)?))
             }
         };
@@ -978,6 +1035,7 @@ impl Lower<'_> {
             params,
             result: wit::Type::Result(ok, self.error_type()),
             marks,
+            docs,
         })
     }
 
@@ -1057,7 +1115,7 @@ impl Lower<'_> {
                             },
                             params: Vec::new(),
                             result: Some(t.clone()),
-                            docs: Vec::new(),
+                            docs: self.class_doc("Returns", ty).into_iter().collect(),
                         },
                         marks: vec![(ty.clone(), Pos::Result)],
                     });
@@ -1078,7 +1136,10 @@ impl Lower<'_> {
                                     },
                                     params: vec![("value".into(), t)],
                                     result: Some(wit::Type::Result(None, self.error_type())),
-                                    docs: Vec::new(),
+                                    docs: self
+                                        .class_doc("`value` expects", ty)
+                                        .into_iter()
+                                        .collect(),
                                 },
                                 marks: vec![(ty.clone(), Pos::Param), (ty.clone(), Pos::Result)],
                             }),
@@ -1152,6 +1213,7 @@ impl Lower<'_> {
                 Pos::Param
             };
             let mut fields = Vec::new();
+            let mut docs = Vec::new();
             for member in self.flatten(name) {
                 let item = format!("{name}.{}", member.name);
                 let Some(field) = names::exact(&member.name, Case::Camel) else {
@@ -1200,6 +1262,7 @@ impl Lower<'_> {
                     );
                 }
                 self.report_unions(&item, &member.ty, pos, diags);
+                docs.extend(self.class_doc(&format!("`{field}` expects"), &member.ty));
                 fields.push((field, if member.required { t } else { option(t) }));
             }
             if fields.is_empty() {
@@ -1209,7 +1272,7 @@ impl Lower<'_> {
             interface.types.push(wit::TypeDef::Record {
                 name: label,
                 fields,
-                docs: Vec::new(),
+                docs,
             });
         }
     }

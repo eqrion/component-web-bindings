@@ -1,0 +1,20 @@
+// dropped[callback] Event.listen: callbacks need the `callbacks` feature
+package wasm:js;
+
+interface global {
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource event;
+  resource window;
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

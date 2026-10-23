@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::callbacks::CALLBACK;
 use super::{Lower, Pos, Unsupported, option, referenced_types};
 use crate::idl::Type as T;
 use crate::names;
@@ -211,6 +212,7 @@ impl Lower<'_> {
             }
             T::Named(n) if n == "WindowProxy" => Kind::Resource("Window".into()),
             T::Named(n) if self.resources.contains_key(n) => Kind::Resource(n.clone()),
+            T::Named(n) if self.classes.contains_key(n) => Kind::Resource(CALLBACK.into()),
             T::Named(n) if self.defs.enums.contains_key(n) => Kind::String,
             T::Named(n) => match self.defs.typedefs.get(n) {
                 Some(target) => self.kind(target),
@@ -226,7 +228,8 @@ impl Lower<'_> {
             wit::Type::Map(k, v) => self.has_resource(k) || self.has_resource(v),
             wit::Type::Borrow(_) => true,
             wit::Type::Named(n) => {
-                self.resources.values().any(|r| r.label == *n)
+                n == CALLBACK
+                    || self.resources.values().any(|r| r.label == *n)
                     || self
                         .unions
                         .borrow()

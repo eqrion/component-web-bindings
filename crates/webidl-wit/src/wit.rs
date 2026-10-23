@@ -110,8 +110,8 @@ pub struct Interface {
 }
 
 #[derive(Clone, Debug)]
-pub struct WorldImport {
-    /// A plain import name, or `None` to import the interface by its name.
+pub struct WorldItem {
+    /// A plain name, or `None` to use the interface's name.
     pub name: Option<String>,
     pub external_id: Option<String>,
     pub interface: String,
@@ -120,7 +120,8 @@ pub struct WorldImport {
 #[derive(Clone, Debug)]
 pub struct World {
     pub name: String,
-    pub imports: Vec<WorldImport>,
+    pub imports: Vec<WorldItem>,
+    pub exports: Vec<WorldItem>,
 }
 
 #[derive(Clone, Debug)]
@@ -358,13 +359,15 @@ impl fmt::Display for Package {
         }
         writeln!(out).unwrap();
         writeln!(out, "world {} {{", Id(&self.world.name)).unwrap();
-        for import in &self.world.imports {
-            external_id(&mut out, "  ", &import.external_id);
-            match &import.name {
+        let imports = self.world.imports.iter().map(|i| ("import", i));
+        let exports = self.world.exports.iter().map(|e| ("export", e));
+        for (keyword, item) in imports.chain(exports) {
+            external_id(&mut out, "  ", &item.external_id);
+            match &item.name {
                 Some(name) => {
-                    writeln!(out, "  import {}: {};", Id(name), Id(&import.interface)).unwrap()
+                    writeln!(out, "  {keyword} {}: {};", Id(name), Id(&item.interface)).unwrap()
                 }
-                None => writeln!(out, "  import {};", Id(&import.interface)).unwrap(),
+                None => writeln!(out, "  {keyword} {};", Id(&item.interface)).unwrap(),
             }
         }
         writeln!(out, "}}").unwrap();
