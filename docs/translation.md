@@ -87,11 +87,13 @@ world window {
   @external-id("wasm:js/global") import scope: scope;
   @external-id("wasm:js/global/console") import console: console;
   import callback;
-  export callbacks: interface {
-    use global.{event};
-    resource event-listener { constructor(rep: u64); call: func(event: event); }
-    resource frame-request-callback { constructor(rep: u64); call: func(time: f64); }
-  }
+  export callbacks: callbacks;
+}
+
+interface callbacks {
+  use global.{event};
+  resource event-listener { constructor(rep: u64); call: func(event: event); }
+  resource frame-request-callback { constructor(rep: u64); call: func(time: f64); }
 }
 ```
 
@@ -113,6 +115,7 @@ There is one `wasm:js` package per target global (Window, DedicatedWorkerGlobalS
 | `scope` | `scope` + `@external-id("wasm:js/global")` | Members of the `[Global]` interface and its mixins |
 | `<ns>` | `<ns>` + `@external-id("wasm:js/global/<NS>")` | One per WebIDL namespace |
 | `callback` | `wasm:js/callback` | Revised #743 builtin |
+| `callbacks` | `callbacks` (export) | The guest's callback classes |
 
 Why split `global` and `scope`: strong uniqueness is case-insensitive, so `[get]document` collides with resource `document`. Window has many of these pairs (`navigator`, `location`, `history`, `screen`, ...). Both instances still read from `globalThis`, because `JSName` returns the `external-id` and that resolves as a builtin.
 
@@ -130,7 +133,7 @@ Each gate has a fallback:
 - `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no upcasts, so an `element` can't be passed where a `borrow<node>` is expected.
 - `unions`: unions that collapse to a single case are still emitted as that type. Others drop the member.
 - `overloads`: each overload gets a distinct label with the suffix appended (`draw-image-dx-dy`) and the same `@external-id("drawImage")`, which works with today's JS-API. Constructors can't be renamed, so only the first constructor is kept.
-- Extensions without a faithful fallback drop the members that need them, with a diagnostic.
+- Extensions without a faithful fallback drop the members that need them, with a diagnostic. `callbacks` is one: its output is valid WIT today, but it needs the #743 builtin at runtime.
 
 ## Names
 
@@ -334,8 +337,8 @@ interface callback {
 }
 ```
 
-On the export side:
-```
+On the export side (`export callbacks: callbacks;`):
+```wit
 interface callbacks {
   resource event-listener {
     constructor(rep: u64);
@@ -349,9 +352,11 @@ interface callbacks {
 - Passing a `u64` rep instead of `own<r>` avoids the rule that an import can't mention an exported resource type. `u64` fits a pointer on memory64.
 - Every WebIDL callback type in a signature becomes `borrow<callback>` or `own<callback>`, so callbacks are untyped on the import side.
 - Single-operation callback interfaces (`EventListener`, `NodeFilter`) map the same way, since JS accepts a plain function for them.
+- Unsupported, so members that use them are dropped: callback interfaces with more than one operation, `callback constructor`, and variadic callback arguments (`Function`). A class whose signature can't be lowered (for example `EventHandlerNonNull`, which returns `any`) also drops its users.
+- `call` params and its result are lowered like results: the host converts JS arguments, so the guest gets `own` handles, and enums are `string`. Exported functions can't return `borrow` either.
 - Identity holds for `removeEventListener`: the host resource value keeps the same JS function.
-- The generator emits one exported class per WebIDL callback type in the profile, in an inline `callbacks` export. Classes aren't merged by lowered signature, so class names stay stable across profiles. See [closure types](#closure-types).
-- The generator records the expected signature on each `callback` param, so bindings can expose typed APIs like `add_event_listener(type, impl FnMut(Event))`. Passing a class with the wrong signature isn't a trap: the JS function throws a `TypeError` at call time, when argument conversion fails.
+- The generator emits one exported class per WebIDL callback type that a kept member reaches, including through dictionary fields and other classes' signatures. Classes aren't merged by lowered signature, so class names stay stable across profiles. See [closure types](#closure-types).
+- The generator records the expected class in a doc comment on each function or record with a `callback` (`` /// `callback` expects class `event-listener`. ``, `` /// Returns class `node-filter`. ``), so bindings can expose typed APIs like `add_event_listener(type, impl FnMut(Event))`. A JSON sidecar should replace this. Passing a class with the wrong signature isn't a trap: the JS function throws a `TypeError` at call time, when argument conversion fails.
 - Events can be dispatched synchronously (`click()`, `dispatchEvent`), so `call` can reenter the guest during an import call. The JS-API allows this, but bindings must not hold borrows across import calls (e.g. a `RefCell` in Rust).
 - To specify:
   - The `callback` brand check (`IsCallable`), so getters like `onclick` can return functions.
