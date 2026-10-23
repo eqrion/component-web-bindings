@@ -7,7 +7,14 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
-  resource object;
+  resource object {
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(unsupported)
+    cast-from: static func(value: borrow<unsupported>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource unsupported;
   resource window;
 }

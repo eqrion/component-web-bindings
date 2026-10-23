@@ -14,7 +14,16 @@ interface global {
     /// `cb` expects class `promise-callback`.
     with-callback: func(cb: borrow<callback>) -> result<_, error>;
   }
-  resource object;
+  resource object {
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(fetch-event)
+    cast-from: static func(value: borrow<fetch-event>) -> option<object>;
+    @overload(response)
+    cast-from: static func(value: borrow<response>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource response {
     constructor(init: option<response-init>) -> result<response, error>;
     /// Returns a promise for class `fulfilled-string`.

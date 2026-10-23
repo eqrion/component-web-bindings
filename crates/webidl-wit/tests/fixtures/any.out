@@ -26,7 +26,16 @@ interface global {
     message: get() -> string;
   }
   resource event;
-  resource object;
+  resource object {
+    @overload(any)
+    cast-from: static func(value: borrow<any>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(event)
+    cast-from: static func(value: borrow<event>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource window;
   record message-init {
     data: option<js-value-own>,

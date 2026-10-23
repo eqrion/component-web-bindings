@@ -13,7 +13,20 @@ interface global {
   }
   resource event;
   resource node;
-  resource object;
+  resource object {
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(event)
+    cast-from: static func(value: borrow<event>) -> option<object>;
+    @overload(node)
+    cast-from: static func(value: borrow<node>) -> option<object>;
+    @overload(request)
+    cast-from: static func(value: borrow<request>) -> option<object>;
+    @overload(unions)
+    cast-from: static func(value: borrow<unions>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource request;
   resource unions {
     simple: func(a: string-or-s32) -> result<_, error>;

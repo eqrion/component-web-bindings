@@ -1,6 +1,7 @@
 //! Lowering resolved WebIDL definitions to the WIT model.
 
 mod callbacks;
+mod casts;
 mod overloads;
 mod promises;
 mod unions;
@@ -293,6 +294,19 @@ pub fn lower(
             members: Vec::new(),
             docs,
         };
+        // Cast members go first, so a WebIDL member with the same name is
+        // the one dropped.
+        for f in lower.casts(name, diags) {
+            if global_scope.insert(member_item(&label.label, &f)) {
+                resource.members.push(f);
+            } else {
+                diags.error(
+                    "name-conflict",
+                    name,
+                    format!("cast member `{}` conflicts with another name", f.name),
+                );
+            }
+        }
         for l in &lowered {
             if global_scope.insert(member_item(&label.label, &l.func)) {
                 lower.keep(&mut uses, l, diags);

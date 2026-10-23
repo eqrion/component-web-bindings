@@ -272,7 +272,7 @@ impl Lower<'_> {
         out.into_iter().collect()
     }
 
-    fn register_union(&self, name: &str, cases: Vec<(String, wit::Type)>) {
+    pub(super) fn register_union(&self, name: &str, cases: Vec<(String, wit::Type)>) {
         let mut unions = self.unions.borrow_mut();
         match unions.get(name) {
             Some(existing) if *existing != cases => {

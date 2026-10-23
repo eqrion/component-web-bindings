@@ -1,0 +1,65 @@
+package wasm:js;
+
+interface global {
+  resource builder {
+    cast: func(%type: string) -> result<_, error>;
+  }
+  resource element: node {
+    cast-from: static func(value: borrow<event-target>) -> option<element>;
+  }
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource event-target {
+    cast: func() -> event-target-cast;
+    dispatch: func() -> result<_, error>;
+  }
+  resource HTML-element: element {
+    cast-from: static func(value: borrow<event-target>) -> option<HTML-element>;
+  }
+  resource lonely {
+    log: func(value: option<js-value>) -> result<_, error>;
+  }
+  resource node: event-target {
+    cast-from: static func(value: borrow<event-target>) -> option<node>;
+    append-child: func(node: borrow<node>) -> result<node, error>;
+  }
+  resource object {
+    @overload(builder)
+    cast-from: static func(value: borrow<builder>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(event-target)
+    cast-from: static func(value: borrow<event-target>) -> option<object>;
+    @overload(lonely)
+    cast-from: static func(value: borrow<lonely>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
+  resource text: node {
+    cast-from: static func(value: borrow<event-target>) -> option<text>;
+  }
+  resource window;
+  union event-target-cast {
+    HTML-element(HTML-element),
+    element(element),
+    text(text),
+    node(node),
+    event-target(event-target),
+  }
+  union js-value {
+    object(borrow<object>),
+    %string(string),
+    %f64(f64),
+  }
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

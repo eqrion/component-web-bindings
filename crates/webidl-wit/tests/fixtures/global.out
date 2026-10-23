@@ -10,7 +10,14 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
-  resource object;
+  resource object {
+    @overload(document)
+    cast-from: static func(value: borrow<document>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource window {
     document: get() -> document;
     name: get() -> string;

@@ -72,7 +72,20 @@ interface global {
   }
   resource image-bitmap;
   resource node;
-  resource object;
+  resource object {
+    @overload(canvas)
+    cast-from: static func(value: borrow<canvas>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(image-bitmap)
+    cast-from: static func(value: borrow<image-bitmap>) -> option<object>;
+    @overload(node)
+    cast-from: static func(value: borrow<node>) -> option<object>;
+    @overload(path2-D)
+    cast-from: static func(value: borrow<path2-D>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource path2-D;
   resource window;
   enum canvas-fill-rule {

@@ -11,9 +11,11 @@ interface global {
     message: get() -> string;
   }
   resource event-target {
+    cast: func() -> event-target-cast;
     constructor() -> result<event-target, error>;
   }
   resource node: event-target {
+    cast-from: static func(value: borrow<event-target>) -> option<node>;
     parent-node: get() -> option<node>;
     link: get() -> option<node>;
     link: set(value: option<node>) -> result<_, error>;
@@ -28,7 +30,18 @@ interface global {
     exposed-partial: get() -> string;
     child-element-count: get() -> u32;
   }
-  resource object;
+  resource object {
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(event-target)
+    cast-from: static func(value: borrow<event-target>) -> option<object>;
+    @overload(URL)
+    cast-from: static func(value: borrow<URL>) -> option<object>;
+    @overload(uses-worker-only)
+    cast-from: static func(value: borrow<uses-worker-only>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource URL {
     href: get() -> string;
     href: set(value: string) -> result<_, error>;
@@ -36,6 +49,10 @@ interface global {
   }
   resource uses-worker-only;
   resource window;
+  union event-target-cast {
+    node(node),
+    event-target(event-target),
+  }
 }
 
 interface scope {

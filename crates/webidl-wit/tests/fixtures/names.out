@@ -14,7 +14,20 @@ interface global {
     %type: set(value: string) -> result<_, error>;
     %use: func(%from: string) -> result<_, error>;
   }
-  resource object;
+  resource object {
+    @overload(biquad-filter-node)
+    cast-from: static func(value: borrow<biquad-filter-node>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(keywords)
+    cast-from: static func(value: borrow<keywords>) -> option<object>;
+    @overload(web-GL2-rendering-context)
+    cast-from: static func(value: borrow<web-GL2-rendering-context>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+    @overload(XML-http-request)
+    cast-from: static func(value: borrow<XML-http-request>) -> option<object>;
+  }
   resource web-GL2-rendering-context {
     bind-buffer: func(target: u32) -> result<_, error>;
   }

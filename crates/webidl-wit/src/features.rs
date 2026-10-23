@@ -23,6 +23,9 @@ pub struct Features {
     /// and `unions` (rejection reasons are `any`). Without it, members that
     /// use promises are dropped.
     pub promises: bool,
+    /// The JS-API's special-cased `cast`, `cast-from` and (without
+    /// subtyping) `upcast` members. Without it, there are no downcasts.
+    pub casts: bool,
 }
 
 impl Features {
@@ -32,6 +35,7 @@ impl Features {
         overloads: true,
         callbacks: true,
         promises: true,
+        casts: true,
     };
     pub const NONE: Features = Features {
         subtyping: false,
@@ -39,6 +43,7 @@ impl Features {
         overloads: false,
         callbacks: false,
         promises: false,
+        casts: false,
     };
 }
 
@@ -66,6 +71,7 @@ impl FromStr for Features {
                 "overloads" => features.overloads = true,
                 "callbacks" => features.callbacks = true,
                 "promises" => features.promises = true,
+                "casts" => features.casts = true,
                 _ => return Err(format!("unknown feature `{name}`")),
             }
         }

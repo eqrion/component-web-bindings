@@ -9,7 +9,14 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
-  resource object;
+  resource object {
+    @overload(enums)
+    cast-from: static func(value: borrow<enums>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource window;
   /// One of "", "2d", "text/html".
   type bad-labels = string;

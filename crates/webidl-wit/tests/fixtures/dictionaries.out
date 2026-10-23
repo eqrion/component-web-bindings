@@ -16,7 +16,16 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
-  resource object;
+  resource object {
+    @overload(abort-signal)
+    cast-from: static func(value: borrow<abort-signal>) -> option<object>;
+    @overload(dictionaries)
+    cast-from: static func(value: borrow<dictionaries>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource window;
   record add-event-listener-options {
     capture: option<bool>,

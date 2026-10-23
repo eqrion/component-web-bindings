@@ -28,7 +28,20 @@ interface global {
   resource event;
   resource HTML-element;
   resource node;
-  resource object;
+  resource object {
+    @overload(callbacks)
+    cast-from: static func(value: borrow<callbacks>) -> option<object>;
+    @overload(error)
+    cast-from: static func(value: borrow<error>) -> option<object>;
+    @overload(event)
+    cast-from: static func(value: borrow<event>) -> option<object>;
+    @overload(HTML-element)
+    cast-from: static func(value: borrow<HTML-element>) -> option<object>;
+    @overload(node)
+    cast-from: static func(value: borrow<node>) -> option<object>;
+    @overload(window)
+    cast-from: static func(value: borrow<window>) -> option<object>;
+  }
   resource window {
     /// `callback` expects class `frame-request-callback`.
     request-animation-frame: func(callback: borrow<callback>) -> result<u32, error>;
