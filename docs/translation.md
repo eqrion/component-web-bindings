@@ -133,7 +133,7 @@ Each gate has a fallback:
 - `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no upcasts, so an `element` can't be passed where a `borrow<node>` is expected.
 - `unions`: unions that collapse to a single case are still emitted as that type. Others drop the member.
 - `overloads`: each overload gets a distinct label with the suffix appended (`draw-image-dx-dy`) and the same `@external-id("drawImage")`, which works with today's JS-API. Constructors can't be renamed, so only the first constructor is kept.
-- Extensions without a faithful fallback drop the members that need them, with a diagnostic. `callbacks` is one: its output is valid WIT today, but it needs the #743 builtin at runtime.
+- Extensions without a faithful fallback drop the members that need them, with a diagnostic. `callbacks` is one: its output is valid WIT today, but it needs the #743 builtin at runtime. `promises` is another, and it needs `callbacks` and `unions`.
 
 ## Names
 
@@ -254,7 +254,7 @@ An enum reachable from a result also becomes `string`. Specs add enum values ove
 
 ### Prelude
 
-Some JS types aren't in WebIDL. A hand-written `.webidl` prelude declares them so they go through the same pipeline: `Object`, `Error`, `ArrayBuffer`, `Uint8Array` (and friends), and maybe `Promise`. It also declares names specs use but define in prose, like `typedef DOMString CSSOMString`. `[LegacyWindowAlias]` names (`SVGPoint` for `DOMPoint`) become typedefs automatically.
+Some JS types aren't in WebIDL. A hand-written `.webidl` prelude declares them so they go through the same pipeline: `Object`, `Error`, `ArrayBuffer`, and `Uint8Array` (and friends). `Promise` is a WebIDL keyword, so its resource is built in instead (see [promises](#promises)). It also declares names specs use but define in prose, like `typedef DOMString CSSOMString`. `[LegacyWindowAlias]` names (`SVGPoint` for `DOMPoint`) become typedefs automatically.
 
 They become resources with `instanceof` brand checks, except `Object` (see [`any`](#any)). `typedef ... JsValue` defines what `any` lowers to. `Error` gets `name`/`message`. `ArrayBuffer` gets a constructor, `byteLength` and `slice`. `Uint8Array` gets `constructor(buffer)`, `set(list<u8>)` and `slice() -> list<u8>`.
 
@@ -432,20 +432,27 @@ Without a top type, a guest can't pass an `element` where `any` is expected. The
 
 ## Promises
 
-The JS-API rejects `async` functions, and the `future<T>` conversion is TODO. Until it lands, we can emulate promises with a prelude resource and callbacks:
+The JS-API rejects `async` functions, and the `future<T>` conversion is TODO. Until it lands, the `promises` feature emulates promises with a `promise` resource and callbacks. It needs `callbacks` and `unions`, and without it, members that use promises are dropped.
 
 ```wit
 resource promise {
   then: func(on-fulfilled: option<borrow<callback>>,
              on-rejected: option<borrow<callback>>) -> result<promise, error>;
 }
+/// Returns a promise for class `fulfilled-response`.
 fetch: func(input: request-info, init: option<request-init>) -> result<promise, error>;
+
+// in `callbacks`
+resource fulfilled-response { constructor(rep: u64); call: func(value: response); }
+resource rejected { constructor(rep: u64); call: func(reason: option<js-value-own>); }
 ```
 
-- **Results:** `Promise<T>` becomes `own<promise>`. `T` is erased from the WIT type. The generator records it (in a doc comment or attribute) so bindings know which callback signature to use.
-- **Typing comes from the callback class.** The guest makes its `on-fulfilled` class with `call: func(value: response)`. The JS-API converts the resolved value with that signature, so the brand check still runs, just at resolution time. The rejection class takes `any`, since a reason can be anything.
-- **Chaining:** the `call` result resolves the promise that `then` returns, so guests can build pending promises without a constructor.
-- **Params:** WebIDL converts a `Promise<T>` argument with `PromiseResolve`, so any value works. A param becomes `union { promise(borrow<promise>), value(T) }`, or just `T` when that's distinguishable.
+- **Resource:** `promise` is the resource for global `Promise`, and `[method]promise.then` is `Promise.prototype.then`. It's emitted only when some kept member uses a promise.
+- **Results:** `Promise<T>` becomes `own<promise>`. `T` is erased from the WIT type, and the generator records the class in a doc comment, the same way as for [callbacks](#callbacks-revised-743).
+- **Typing comes from the callback class.** For every `T` a kept member returns, the generator emits an `on-fulfilled` class `fulfilled-<T>` with `call: func(value: T)`. `T` is lowered like a result, and the name uses the union case label (`fulfilled-string`, `fulfilled-response-list`, `fulfilled-any`). `Promise<undefined>` gets `fulfilled` with `call: func()`. The JS-API converts the resolved value with that signature, so the brand check still runs, just at resolution time. A single `rejected` class takes the reason as `any`, since a reason can be anything.
+- **Conversion failures:** if the resolved value doesn't convert (a boolean in `any`), the JS function throws instead of calling the guest, so the guest's callback never runs. Results that resolve to `any` get the `any-result` warning.
+- **Chaining:** the classes' `call` returns nothing, so the promise `then` returns resolves with `undefined` after the callback runs. That's enough to sequence work, but not to build a promise for a guest value.
+- **Params:** WebIDL converts a `Promise<T>` argument with `PromiseResolve`, so any value works. A param lowers like the union `(Promise or T)`, so `respondWith` takes `union promise-or-response { promise(borrow<promise>), response(borrow<response>) }`. `T` follows the param union rules, and `Promise<undefined>` becomes `option<borrow<promise>>`.
 - **Bindings:** Rust can wrap this as `impl Future<Output = Result<Response, Error>>`. Each callback wakes a oneshot and polls a local executor, the same pattern as wasm-bindgen-futures. Each `await` costs:
   - one `callback` creation
   - one `then` import call
@@ -453,7 +460,7 @@ fetch: func(input: request-info, init: option<request-init>) -> result<promise, 
 
   That's fine for I/O.
 - **Gap:** `new Promise(executor)` and `Promise.withResolvers` give the guest a `resolve` function it can't call, because the JS-API has no way to invoke a `callback` with typed arguments. Most web APIs only consume promises (`respondWith`, `waitUntil`), so we skip these and wait for `future<T>`.
-- Once `future<T>` is specified, it replaces all of this behind a generator flag.
+- Once `future<T>` is specified, it replaces all of this, and `promises` goes away.
 
 ## Profiles
 
@@ -516,8 +523,7 @@ Docs: each item gets a `///` comment with the WebIDL name and spec link, from we
 
 ## Open questions
 
-1. Promises: is the `own<promise>` + `then` emulation worth emitting by default, or put it behind a flag until `future<T>`?
-2. Callback creation: keep the reentrant constructor call, or have the builtin take a guest-created handle index?
-3. Profiles: is the TOML shape right, and where do curated profiles and overrides live (this repo, or alongside webref data)?
+1. Callback creation: keep the reentrant constructor call, or have the builtin take a guest-created handle index?
+2. Profiles: is the TOML shape right, and where do curated profiles and overrides live (this repo, or alongside webref data)?
 
-Decided: union validation is relaxed for `cast`; `any` union default; `long long` becomes `f64`; `result` by default plus curated overrides; no `object` top type; placeholder syntax as written; variadics unroll to 4; types reachable from params and results use `own`; enums reachable from results become `string`; callback classes are 1:1 with WebIDL callback types; callback reps are `u64`. Profiles live in this repo.
+Decided: union validation is relaxed for `cast`; `any` union default; `long long` becomes `f64`; `result` by default plus curated overrides; no `object` top type; placeholder syntax as written; variadics unroll to 4; types reachable from params and results use `own`; enums reachable from results become `string`; callback classes are 1:1 with WebIDL callback types; callback reps are `u64`; promise emulation is the `promises` feature. Profiles live in this repo.
