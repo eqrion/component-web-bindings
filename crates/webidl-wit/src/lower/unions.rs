@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::callbacks::CALLBACK;
+use super::promises::{PROMISE, PROMISE_IDL, promise_union};
 use super::{JS_VALUE, Lower, OBJECT, Pos, Unsupported, option, referenced_types};
 use crate::idl::Type as T;
 use crate::names;
@@ -138,6 +139,7 @@ impl Lower<'_> {
                 self.union_notes(t, pos, out)
             }
             T::Record(_, v) => self.union_notes(v, pos, out),
+            T::Promise(t) if pos == Pos::Param => self.union_notes(&promise_union(t), pos, out),
             T::Union(_) => {
                 if let Ok(u) = self.union(t, None, pos, &mut Vec::new()) {
                     out.extend(u.notes);
@@ -213,6 +215,8 @@ impl Lower<'_> {
             }
             T::Named(n) if n == "WindowProxy" => Kind::Resource("Window".into()),
             T::Object => Kind::Resource(OBJECT.into()),
+            T::Promise(_) => Kind::Resource(PROMISE.into()),
+            T::Named(n) if n == PROMISE_IDL => Kind::Resource(PROMISE.into()),
             T::Named(n) if self.resources.contains_key(n) => Kind::Resource(n.clone()),
             T::Named(n) if self.classes.contains_key(n) => Kind::Resource(CALLBACK.into()),
             T::Named(n) if self.defs.enums.contains_key(n) => Kind::String,
@@ -231,6 +235,7 @@ impl Lower<'_> {
             wit::Type::Borrow(_) => true,
             wit::Type::Named(n) => {
                 n == CALLBACK
+                    || n == PROMISE
                     || self.resources.values().any(|r| r.label == *n)
                     || self
                         .unions

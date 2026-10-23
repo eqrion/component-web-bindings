@@ -32,10 +32,10 @@ interface Unions {
   undefined field(WithUnion w);
   undefined conflict((boolean or long) a);
   undefined enumConflict((Mode or DOMString) a);
-  undefined droppedCase((DOMString or Promise<undefined>) a);
+  undefined droppedCase((DOMString or symbol) a);
   (double or boolean) resultLossy();
   (bigint or double) resultConflict();
   (Event or undefined) withUndefined();
-  (DOMString or Promise<undefined>) resultUnsupported();
+  (DOMString or symbol) resultUnsupported();
   attribute (Node or DOMString) settable;
 };

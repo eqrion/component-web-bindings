@@ -1,8 +1,8 @@
 // dropped[overload-conflict] Any.overloaded: overload 2 is indistinguishable from overload 1
-// warning[any-result] Any.result: a returned boolean or bigint `any` traps
-// warning[any-result] Any.list: a returned boolean or bigint `any` traps
-// warning[any-result] Any.settable: a returned boolean or bigint `any` traps
-// warning[any-result] MessageInit.data: a returned boolean or bigint `any` traps
+// warning[any-result] Any.result: a returned boolean or bigint `any` traps, or never reaches a promise's callback
+// warning[any-result] Any.list: a returned boolean or bigint `any` traps, or never reaches a promise's callback
+// warning[any-result] Any.settable: a returned boolean or bigint `any` traps, or never reaches a promise's callback
+// warning[any-result] MessageInit.data: a returned boolean or bigint `any` traps, or never reaches a promise's callback
 package wasm:js;
 
 interface global {

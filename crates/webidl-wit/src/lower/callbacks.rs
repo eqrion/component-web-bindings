@@ -140,40 +140,44 @@ impl Lower<'_> {
     }
 
     /// A doc line naming the classes `subject` expects, so bindings can
-    /// type the `callback` handles.
-    pub(super) fn class_doc(&self, subject: &str, t: &idl::Type) -> Option<String> {
+    /// type the `callback` and `promise` handles.
+    pub(super) fn class_doc(&self, subject: &str, t: &idl::Type, pos: Pos) -> Option<String> {
         let mut classes = BTreeSet::new();
-        self.classes_in(t, &mut classes);
+        self.classes_in(t, pos, &mut classes);
         if classes.is_empty() {
             return None;
         }
-        let classes = classes
-            .iter()
-            .map(|c| format!("`{c}`"))
-            .collect::<Vec<_>>()
-            .join(" or ");
-        Some(format!("{subject} class {classes}."))
+        let classes = classes.into_iter().collect::<Vec<_>>().join(" or ");
+        Some(format!("{subject} {classes}."))
     }
 
-    /// The classes of the callback types in `t`, not counting dictionary
-    /// fields.
-    fn classes_in(&self, t: &idl::Type, out: &mut BTreeSet<String>) {
+    /// The classes of the callback types and returned promises in `t`, not
+    /// counting dictionary fields.
+    fn classes_in(&self, t: &idl::Type, pos: Pos, out: &mut BTreeSet<String>) {
         use idl::Type as T;
         match t {
             T::Sequence(t) | T::FrozenArray(t) | T::ObservableArray(t) | T::Nullable(t) => {
-                self.classes_in(t, out)
+                self.classes_in(t, pos, out)
             }
-            T::Record(_, t) => self.classes_in(t, out),
+            T::Record(_, t) => self.classes_in(t, pos, out),
             T::Union(ts) => {
                 for t in ts {
-                    self.classes_in(t, out);
+                    self.classes_in(t, pos, out);
                 }
             }
+            T::Promise(t) => match pos {
+                Pos::Param => self.classes_in(t, pos, out),
+                Pos::Result => {
+                    if let Ok(class) = self.fulfilled(t) {
+                        out.insert(format!("a promise for class `{}`", class.label));
+                    }
+                }
+            },
             T::Named(n) => match (self.classes.get(n), self.defs.typedefs.get(n)) {
                 (Some(Ok(class)), _) => {
-                    out.insert(class.label.clone());
+                    out.insert(format!("class `{}`", class.label));
                 }
-                (_, Some(t)) => self.classes_in(t, out),
+                (_, Some(t)) => self.classes_in(t, pos, out),
                 _ => {}
             },
             _ => {}
@@ -187,7 +191,13 @@ impl Lower<'_> {
         uses: &Uses,
         diags: &mut Diagnostics,
     ) -> Option<(wit::Interface, wit::Interface, Scope)> {
-        if uses.callbacks.is_empty() {
+        let callbacks = uses.callbacks.iter().map(|name| {
+            let class = self.classes[name].as_ref().expect("marked classes lower");
+            (name.as_str(), class)
+        });
+        let promises = uses.promises.values().map(|c| (c.label.as_str(), c));
+        let classes: Vec<(&str, &Class)> = callbacks.chain(promises).collect();
+        if classes.is_empty() {
             return None;
         }
         let mut resource = wit::Resource {
@@ -205,8 +215,7 @@ impl Lower<'_> {
         };
         let mut export_names = Scope::default();
         let rep = || vec![("rep".to_string(), wit::Type::U64)];
-        for name in &uses.callbacks {
-            let class = self.classes[name].as_ref().expect("marked classes lower");
+        for (name, class) in classes {
             let label = &class.label;
             if !import_names.insert(Item::Member {
                 resource: CALLBACK,

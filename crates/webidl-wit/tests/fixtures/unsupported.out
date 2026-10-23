@@ -1,4 +1,4 @@
-// dropped[promise] Unsupported.promise: `Promise` isn't supported yet
+// dropped[symbol] Unsupported.symbol: `symbol` is unsupported
 // dropped[buffer] Unsupported.arrayBuffer: `ArrayBuffer` needs a prelude resource
 package wasm:js;
 

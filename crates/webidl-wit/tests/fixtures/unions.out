@@ -1,8 +1,8 @@
 // dropped[union-conflict] Unions.resultConflict: returned union: `f64` is indistinguishable from `s64`
-// dropped[promise] Unions.resultUnsupported: `Promise` isn't supported yet
+// dropped[symbol] Unions.resultUnsupported: `symbol` is unsupported
 // dropped[union-case] Unions.conflict: case dropped: `s32` is indistinguishable from `bool`
 // dropped[union-case] Unions.enumConflict: case dropped: `string` is indistinguishable from `mode`
-// dropped[union-case] Unions.droppedCase: case dropped: `Promise` isn't supported yet
+// dropped[union-case] Unions.droppedCase: case dropped: `symbol` is unsupported
 // warning[union-lossy] Unions.resultLossy: `bool` is indistinguishable from `f64`, so it converts to `f64`
 package wasm:js;
 

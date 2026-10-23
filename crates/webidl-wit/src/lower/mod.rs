@@ -2,6 +2,7 @@
 
 mod callbacks;
 mod overloads;
+mod promises;
 mod unions;
 
 use std::cell::RefCell;
@@ -10,6 +11,7 @@ use std::fmt;
 
 use callbacks::{CALLBACK, CALLBACKS, Class};
 use overloads::OverloadSet;
+use promises::{PROMISE, PROMISE_IDL, promise_union};
 use unions::{BUFFER_TYPEDEFS, Note, is_union};
 
 use crate::Options;
@@ -57,6 +59,10 @@ struct Uses {
     dictionaries: BTreeMap<String, Usage>,
     enums: BTreeMap<String, Usage>,
     callbacks: BTreeSet<String>,
+    /// Whether any promise is used.
+    promise: bool,
+    /// Classes for returned promises, by label.
+    promises: BTreeMap<String, Class>,
 }
 
 /// Why a WebIDL type can't be lowered (yet).
@@ -107,7 +113,7 @@ impl fmt::Display for Unsupported {
         match self {
             Unsupported::Undefined => write!(f, "`undefined` is only supported as a return type"),
             Unsupported::Symbol => write!(f, "`symbol` is unsupported"),
-            Unsupported::Promise => write!(f, "`Promise` isn't supported yet"),
+            Unsupported::Promise => write!(f, "promises need the `promises` feature"),
             Unsupported::Union => write!(f, "unions need the `unions` feature"),
             Unsupported::UnionConflict(c) => write!(f, "returned union: {c}"),
             Unsupported::Callbacks => write!(f, "callbacks need the `callbacks` feature"),
@@ -196,6 +202,9 @@ pub fn lower(
     let mut global_scope = Scope::default();
     if features.callbacks {
         global_scope.insert(Item::Plain(CALLBACK));
+    }
+    if features.promises {
+        global_scope.insert(Item::Plain(PROMISE));
     }
     for (name, interface) in &defs.interfaces {
         if !lower.exposed(&interface.ext) {
@@ -353,6 +362,11 @@ pub fn lower(
     uses.propagate(&lower);
     lower.dictionaries(&uses, &mut global_interface, &mut global_scope, diags);
     lower.enums(&uses, &mut global_interface, &mut global_scope, diags);
+    if uses.promise {
+        global_interface
+            .types
+            .push(wit::TypeDef::Resource(lower.promise_resource()));
+    }
     let callbacks = lower.callback_interfaces(&uses, diags);
 
     // Unions are registered while lowering, including for members that were
@@ -634,8 +648,8 @@ impl Uses {
         }
     }
 
-    /// Records the dictionaries and enums `t` references directly. Returns
-    /// whether anything new was recorded.
+    /// Records the dictionaries, enums, callbacks and promise classes `t`
+    /// references directly. Returns whether anything new was recorded.
     fn mark(&mut self, lower: &Lower<'_>, t: &idl::Type, pos: Pos) -> bool {
         use idl::Type as T;
         match t {
@@ -657,6 +671,18 @@ impl Uses {
             T::Named(n) if lower.classes.get(n).is_some_and(Result::is_ok) => {
                 self.callbacks.insert(n.clone())
             }
+            T::Promise(t) => {
+                let changed = !std::mem::replace(&mut self.promise, true);
+                match pos {
+                    Pos::Param => self.mark(lower, &promise_union(t), pos) | changed,
+                    Pos::Result => [lower.fulfilled(t), lower.rejected()]
+                        .into_iter()
+                        .flatten()
+                        .fold(changed, |changed, class| {
+                            self.promises.insert(class.label.clone(), class).is_none() | changed
+                        }),
+                }
+            }
             T::Named(n) => match lower.defs.typedefs.get(n) {
                 Some(t) => self.mark(lower, t, pos),
                 None => false,
@@ -665,7 +691,7 @@ impl Uses {
         }
     }
 
-    /// Marks everything reachable through dictionary fields and callback
+    /// Marks everything reachable through dictionary fields and class
     /// signatures.
     fn propagate(&mut self, lower: &Lower<'_>) {
         loop {
@@ -679,12 +705,16 @@ impl Uses {
                     }
                 }
             }
-            for name in self.callbacks.clone() {
-                if let Ok(class) = &lower.classes[&name] {
-                    for (t, pos) in &class.marks {
-                        changed |= self.mark(lower, t, *pos);
-                    }
-                }
+            let callbacks = self
+                .callbacks
+                .iter()
+                .filter_map(|name| lower.classes[name].as_ref().ok());
+            let marks: Vec<_> = callbacks
+                .chain(self.promises.values())
+                .flat_map(|c| c.marks.clone())
+                .collect();
+            for (t, pos) in marks {
+                changed |= self.mark(lower, &t, pos);
             }
             if !changed {
                 break;
@@ -757,19 +787,22 @@ impl Lower<'_> {
             diags.warning(
                 "any-result",
                 item,
-                "a returned boolean or bigint `any` traps",
+                "a returned boolean or bigint `any` traps, or never reaches a promise's callback",
             );
         }
     }
 
-    /// Whether `t` contains `any`, not counting dictionary fields.
+    /// Whether `t` contains `any`, including what a promise resolves to but
+    /// not counting dictionary fields.
     fn has_any(&self, t: &idl::Type) -> bool {
         use idl::Type as T;
         match t {
             T::Any => true,
-            T::Sequence(t) | T::FrozenArray(t) | T::ObservableArray(t) | T::Nullable(t) => {
-                self.has_any(t)
-            }
+            T::Sequence(t)
+            | T::FrozenArray(t)
+            | T::ObservableArray(t)
+            | T::Nullable(t)
+            | T::Promise(t) => self.has_any(t),
             T::Record(_, t) => self.has_any(t),
             T::Union(ts) => ts.iter().any(|t| self.has_any(t)),
             T::Named(n) => self.defs.typedefs.get(n).is_some_and(|t| self.has_any(t)),
@@ -882,7 +915,7 @@ impl Lower<'_> {
                 Box::new(self.ty_in(k, pos, stack)?),
                 Box::new(self.ty_in(v, pos, stack)?),
             ),
-            T::Promise(_) => return Err(Unsupported::Promise),
+            T::Promise(t) => self.promise(t, pos, stack)?,
             T::Union(_) => self.union(t, None, pos, stack)?.ty,
             T::Nullable(t) => option(self.ty_in(t, pos, stack)?),
             T::Named(n) => self.named(n, pos, stack)?,
@@ -918,6 +951,7 @@ impl Lower<'_> {
                 return Err(Unsupported::Buffer(name.into()));
             }
             "WindowProxy" => return self.named("Window", pos, stack),
+            PROMISE_IDL => return Ok(self.promise_handle(pos)),
             _ => {}
         }
         if let Some(r) = self.resources.get(name) {
@@ -1047,7 +1081,7 @@ impl Lower<'_> {
         let mut docs = Vec::new();
         for a in &args[..end] {
             let param = self.arg(item, a, diags)?;
-            docs.extend(self.class_doc(&format!("`{}` expects", param.0), &a.ty));
+            docs.extend(self.class_doc(&format!("`{}` expects", param.0), &a.ty, Pos::Param));
             params.push(param);
             marks.push((a.ty.clone(), Pos::Param));
         }
@@ -1055,7 +1089,7 @@ impl Lower<'_> {
             idl::Type::Undefined => None,
             t => {
                 marks.push((t.clone(), Pos::Result));
-                docs.extend(self.class_doc("Returns", t));
+                docs.extend(self.class_doc("Returns", t, Pos::Result));
                 Some(Box::new(self.ty(t, Pos::Result)?))
             }
         };
@@ -1143,7 +1177,10 @@ impl Lower<'_> {
                             },
                             params: Vec::new(),
                             result: Some(t.clone()),
-                            docs: self.class_doc("Returns", ty).into_iter().collect(),
+                            docs: self
+                                .class_doc("Returns", ty, Pos::Result)
+                                .into_iter()
+                                .collect(),
                         },
                         marks: vec![(ty.clone(), Pos::Result)],
                     });
@@ -1165,7 +1202,7 @@ impl Lower<'_> {
                                     params: vec![("value".into(), t)],
                                     result: Some(wit::Type::Result(None, self.error_type())),
                                     docs: self
-                                        .class_doc("`value` expects", ty)
+                                        .class_doc("`value` expects", ty, Pos::Param)
                                         .into_iter()
                                         .collect(),
                                 },
@@ -1293,7 +1330,7 @@ impl Lower<'_> {
                 if usage.result {
                     self.report_any(&item, &member.ty, diags);
                 }
-                docs.extend(self.class_doc(&format!("`{field}` expects"), &member.ty));
+                docs.extend(self.class_doc(&format!("`{field}` expects"), &member.ty, pos));
                 fields.push((field, if member.required { t } else { option(t) }));
             }
             if fields.is_empty() {

@@ -1,0 +1,123 @@
+// dropped[buffer] Response.arrayBuffer: `ArrayBuffer` needs a prelude resource
+// warning[any-result] Response.json: a returned boolean or bigint `any` traps, or never reaches a promise's callback
+package wasm:js;
+
+interface global {
+  use callback.{callback};
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource fetch-event {
+    respond-with: func(r: promise-or-response) -> result<_, error>;
+    wait-until: func(f: option<promise-or-object-or-string-or-f64>) -> result<_, error>;
+    /// `cb` expects class `promise-callback`.
+    with-callback: func(cb: borrow<callback>) -> result<_, error>;
+  }
+  resource object;
+  resource response {
+    constructor(init: option<response-init>) -> result<response, error>;
+    /// Returns a promise for class `fulfilled-string`.
+    text: func() -> result<promise, error>;
+    /// Returns a promise for class `fulfilled`.
+    close: func() -> result<promise, error>;
+    /// Returns a promise for class `fulfilled-response-list`.
+    all: func() -> result<promise, error>;
+    /// Returns a promise for class `fulfilled-any`.
+    json: func() -> result<promise, error>;
+    /// Returns a promise for class `fulfilled-optional-response-init`.
+    init: func() -> result<promise, error>;
+    /// Returns a promise for class `fulfilled`.
+    closed: get() -> promise;
+  }
+  resource window {
+    /// Returns a promise for class `fulfilled-response`.
+    fetch: func(input: string) -> result<promise, error>;
+  }
+  record response-init {
+    status-text: option<string>,
+  }
+  resource promise {
+    /// `on-fulfilled` expects the `fulfilled` class for the promise's type.
+    /// `on-rejected` expects class `rejected`.
+    then: func(on-fulfilled: option<borrow<callback>>, on-rejected: option<borrow<callback>>) -> result<promise, error>;
+  }
+  union js-value-own {
+    object(object),
+    %string(string),
+    %f64(f64),
+  }
+  union promise-or-object-or-string-or-f64 {
+    promise(borrow<promise>),
+    object(borrow<object>),
+    %string(string),
+    %f64(f64),
+  }
+  union promise-or-response {
+    promise(borrow<promise>),
+    response(borrow<response>),
+  }
+}
+
+interface scope {
+  use global.{error, promise};
+  /// Returns a promise for class `fulfilled-response`.
+  fetch: func(input: string) -> result<promise, error>;
+}
+
+interface callback {
+  resource callback {
+    promise-callback: static func(rep: u64) -> callback;
+    fulfilled: static func(rep: u64) -> callback;
+    fulfilled-any: static func(rep: u64) -> callback;
+    fulfilled-optional-response-init: static func(rep: u64) -> callback;
+    fulfilled-response: static func(rep: u64) -> callback;
+    fulfilled-response-list: static func(rep: u64) -> callback;
+    fulfilled-string: static func(rep: u64) -> callback;
+    rejected: static func(rep: u64) -> callback;
+  }
+}
+
+interface callbacks {
+  use global.{js-value-own, promise, response, response-init};
+  resource promise-callback {
+    constructor(rep: u64);
+    call: func(p: promise) -> promise;
+  }
+  resource fulfilled {
+    constructor(rep: u64);
+    call: func();
+  }
+  resource fulfilled-any {
+    constructor(rep: u64);
+    call: func(value: option<js-value-own>);
+  }
+  resource fulfilled-optional-response-init {
+    constructor(rep: u64);
+    call: func(value: option<response-init>);
+  }
+  resource fulfilled-response {
+    constructor(rep: u64);
+    call: func(value: response);
+  }
+  resource fulfilled-response-list {
+    constructor(rep: u64);
+    call: func(value: list<response>);
+  }
+  resource fulfilled-string {
+    constructor(rep: u64);
+    call: func(value: string);
+  }
+  resource rejected {
+    constructor(rep: u64);
+    call: func(reason: option<js-value-own>);
+  }
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+  import callback;
+  export callbacks: callbacks;
+}

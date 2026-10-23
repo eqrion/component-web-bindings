@@ -1,0 +1,21 @@
+// dropped[promise] Response.text: promises need the `promises` feature
+package wasm:js;
+
+interface global {
+  resource error {
+    name: get() -> string;
+    message: get() -> string;
+  }
+  resource object;
+  resource response;
+  resource window;
+}
+
+interface scope {
+}
+
+world window {
+  import global;
+  @external-id("wasm:js/global")
+  import scope: scope;
+}

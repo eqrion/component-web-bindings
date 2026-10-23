@@ -1,5 +1,5 @@
 [Exposed=Window]
 interface Unsupported {
-  Promise<undefined> promise();
+  undefined symbol(symbol s);
   undefined arrayBuffer(ArrayBuffer a);
 };

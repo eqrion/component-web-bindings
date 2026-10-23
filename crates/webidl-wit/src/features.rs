@@ -18,6 +18,11 @@ pub struct Features {
     /// The `wasm:js/callback` builtin (revised component-model #743). Without
     /// it, members that use callback types are dropped.
     pub callbacks: bool,
+    /// Promises emulated with a `promise` resource whose `then` takes
+    /// callbacks, until `future<T>` lands in the JS-API. Needs `callbacks`
+    /// and `unions` (rejection reasons are `any`). Without it, members that
+    /// use promises are dropped.
+    pub promises: bool,
 }
 
 impl Features {
@@ -26,12 +31,14 @@ impl Features {
         unions: true,
         overloads: true,
         callbacks: true,
+        promises: true,
     };
     pub const NONE: Features = Features {
         subtyping: false,
         unions: false,
         overloads: false,
         callbacks: false,
+        promises: false,
     };
 }
 
@@ -58,8 +65,12 @@ impl FromStr for Features {
                 "unions" => features.unions = true,
                 "overloads" => features.overloads = true,
                 "callbacks" => features.callbacks = true,
+                "promises" => features.promises = true,
                 _ => return Err(format!("unknown feature `{name}`")),
             }
+        }
+        if features.promises && !(features.callbacks && features.unions) {
+            return Err("`promises` needs `callbacks` and `unions`".into());
         }
         Ok(features)
     }
