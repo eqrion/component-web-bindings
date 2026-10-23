@@ -191,9 +191,11 @@ Other naming rules:
 | typedef | `type` alias | kept for docs |
 | union | `union` (#724) | |
 | callback, callback interface | `callback` from `wasm:js/callback` | |
-| `BufferSource` `ArrayBufferView` `AllowSharedBufferSource` | `list<u8>` | see buffers |
+| `BufferSource` `ArrayBufferView` `AllowSharedBufferSource` | `list<u8>` | params only, see buffers |
 | `Int8Array` ... `Float64Array`, `BigInt64Array` | `list<s8>` ... `list<f64>`, `list<s64>` | matches the JS-API's scalar typed array class |
-| `ArrayBuffer` | `own<array-buffer>` | resource from the prelude |
+| `Uint8ClampedArray`, `Float16Array` | `list<u8>`, `list<f32>` | results only, see buffers |
+| `ArrayBuffer`, `DataView` | `array-buffer`, `data-view` | resources from the prelude |
+| `SharedArrayBuffer` | unsupported | |
 | `object` | `object` resource | resource from global `Object`, see ownership |
 | `any` | see `any` | |
 | `Promise<T>` | see promises | |
@@ -249,14 +251,28 @@ An enum reachable from a result also becomes `string`. Specs add enum values ove
 
 - In-params map to `list<u8>` or typed lists and are copied in. The JS-API creates a fresh typed array, which WebIDL accepts.
 - Returned typed arrays map to lists and are copied out.
-- A returned `ArrayBuffer` isn't iterable, so `ToComponentValueList` would throw. Any exact `ArrayBuffer` therefore maps to the `array-buffer` resource.
-- Out-params like `readPixels` and `encodeInto` lose their writes when copied. A per-member override maps them to the resource form instead.
+- A returned `ArrayBuffer` or `DataView` isn't iterable, so `ToComponentValueList` would throw. Any exact `ArrayBuffer` or `DataView` therefore maps to the `array-buffer` or `data-view` resource, in params too, since WebIDL rejects the typed array the JS-API would pass.
+- `Uint8ClampedArray` and `Float16Array` have no matching scalar typed array class. Results convert through the iterable path, into `list<u8>` and `list<f32>`. Params are dropped, because WebIDL rejects the `Uint8Array`/`Float32Array` the JS-API passes.
+- A returned `BufferSource`, `ArrayBufferView` or `AllowSharedBufferSource` is dropped: the value can be an `ArrayBuffer`, a `DataView` or any typed array, and no list or single resource converts all of them. This mostly affects dictionaries that are both passed and returned (`VideoDecoderConfig.description`).
+- Out-params like `readPixels`, `encodeInto` and `getRandomValues` lose their writes when copied. A per-member override maps them to the resource form instead.
+- Guests move bytes in and out of an `array-buffer` with the prelude's `uint8-array` resource:
+
+  ```wit
+  resource uint8-array {
+    constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
+    buffer: get() -> array-buffer;
+    set: func(source: list<u8>, offset: option<f64>) -> result<_, error>;
+    slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
+  }
+  ```
+
+  `Uint8Array` in signatures is still `list<u8>`. Only this resource's own constructor returns the resource, and its `slice` copies out a list.
 
 ### Prelude
 
-Some JS types aren't in WebIDL. A hand-written `.webidl` prelude declares them so they go through the same pipeline: `Object`, `Error`, `ArrayBuffer`, and `Uint8Array` (and friends). `Promise` is a WebIDL keyword, so its resource is built in instead (see [promises](#promises)). It also declares names specs use but define in prose, like `typedef DOMString CSSOMString`. `[LegacyWindowAlias]` names (`SVGPoint` for `DOMPoint`) become typedefs automatically.
+Some JS types aren't in WebIDL. A hand-written `.webidl` prelude declares them so they go through the same pipeline: `Object`, `Error`, `ArrayBuffer`, `DataView` and `Uint8Array`. `Promise` is a WebIDL keyword, so its resource is built in instead (see [promises](#promises)). It also declares names specs use but define in prose, like `typedef DOMString CSSOMString`. `[LegacyWindowAlias]` names (`SVGPoint` for `DOMPoint`) become typedefs automatically.
 
-They become resources with `instanceof` brand checks, except `Object` (see [`any`](#any)). `typedef ... JsValue` defines what `any` lowers to. `Error` gets `name`/`message`. `ArrayBuffer` gets a constructor, `byteLength` and `slice`. `Uint8Array` gets `constructor(buffer)`, `set(list<u8>)` and `slice() -> list<u8>`.
+They become resources with `instanceof` brand checks, except `Object` (see [`any`](#any)). `typedef ... JsValue` defines what `any` lowers to. `Error` gets `name`/`message`. `ArrayBuffer` gets a constructor, `byteLength` and `slice`. `DataView` gets a constructor, `buffer`, `byteOffset` and `byteLength`. `Uint8Array` gets `constructor(buffer)`, `buffer`, `set(list<u8>)` and `slice() -> list<u8>` (see [buffers](#buffers)).
 
 ## Interfaces to resources
 
