@@ -11,7 +11,7 @@ use super::{Lower, Lowered, Signature, to_string};
 use crate::diag::Diagnostics;
 use crate::idl::{self, Argument, Member, MemberKind};
 use crate::names::{self, Case};
-use crate::wit::{Func, FuncKind};
+use crate::wit::{self, Func, FuncKind};
 
 /// The overloads of one operation, or an interface's constructors.
 pub(super) struct OverloadSet<'m> {
@@ -66,7 +66,7 @@ impl Lower<'_> {
                     stringifier |= s;
                     (args, ret.clone())
                 }
-                MemberKind::Constructor { args } => (args, idl::Type::Named(owner.into())),
+                MemberKind::Constructor { args } => (args, idl::Type::Undefined),
                 _ => unreachable!("not an operation"),
             };
             match args.split_last() {
@@ -98,7 +98,15 @@ impl Lower<'_> {
         let mut lowered = Vec::new();
         for v in variants {
             match self.signature(&item, &v.args, &v.ret, diags) {
-                Ok(sig) => lowered.push((v, sig)),
+                Ok(mut sig) => {
+                    // Constructors return their own resource, even one like
+                    // `Uint8Array` that other signatures see as a list.
+                    if name.is_none() {
+                        let resource = wit::Type::Named(self.resources[owner].label.clone());
+                        sig.result = wit::Type::Result(Some(Box::new(resource)), self.error_type());
+                    }
+                    lowered.push((v, sig))
+                }
                 Err(e) if overloads.len() > 1 => {
                     diags.dropped(e.kind(), &item, format!("{}: {e}", v.describe()))
                 }
