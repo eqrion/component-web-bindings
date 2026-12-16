@@ -3,12 +3,14 @@
 //! `func(borrow<A>) -> result<B>` (never traps), by brand-checking the
 //! handle's JS value against `B`.
 //!
-//! - `<root>-to-<r>`, for resources with a parent: a downcast from the
-//!   hierarchy root.
-//! - `<r>-to-<parent>`, for resources with a parent, only without subtyping:
-//!   an upcast.
-//! - `<root>-to-object`, for every other root, so any resource can be passed
-//!   as `any`.
+//! For every resource `r` and each of its ancestors `a`:
+//! - `<a>-to-<r>`: a downcast.
+//! - `<r>-to-<a>`, only without subtyping: an upcast.
+//!
+//! `object` acts as an ancestor of every resource, so there are also
+//! `object-to-<r>` and `<r>-to-object`. Both are fallible, since the
+//! `object` brand check is `instanceof Object`, which fails for objects from
+//! other realms.
 
 use super::{Lower, OBJECT};
 use crate::wit::{self, Func, FuncKind};
@@ -37,32 +39,35 @@ impl Lower<'_> {
         self.resources.contains_key(parent).then_some(parent)
     }
 
-    fn root<'n>(&'n self, name: &'n str) -> &'n str {
-        std::iter::successors(Some(name), |n| self.emitted_parent(n))
-            .last()
-            .unwrap()
-    }
-
     fn label(&self, name: &str) -> &str {
         &self.resources[name].label
     }
 
-    /// The cast functions for the interface `name`.
+    /// The cast functions for the interface `name`: downcasts from each of
+    /// its ancestors, nearest first, then the matching upcasts, then the
+    /// casts from and to `object`.
     pub(super) fn casts(&self, name: &str) -> Vec<Func> {
-        if !self.features.casts {
+        if !self.features.casts || name == OBJECT {
             return Vec::new();
         }
         let label = self.label(name);
+        let ancestors: Vec<&str> =
+            std::iter::successors(self.emitted_parent(name), |n| self.emitted_parent(n))
+                .map(|n| self.label(n))
+                .collect();
         let mut out = Vec::new();
-        if let Some(parent) = self.emitted_parent(name) {
-            out.push(cast(self.label(self.root(name)), label, true));
-            if !self.features.subtyping {
-                out.push(cast(label, self.label(parent), false));
+        for a in &ancestors {
+            out.push(cast(a, label, true));
+        }
+        if !self.features.subtyping {
+            for a in &ancestors {
+                out.push(cast(label, a, false));
             }
-        } else if name != OBJECT && self.resources.contains_key(OBJECT) {
-            // The `object` brand check is `instanceof Object`, which fails
-            // for objects from other realms.
-            out.push(cast(label, self.label(OBJECT), true));
+        }
+        if self.resources.contains_key(OBJECT) {
+            let object = self.label(OBJECT);
+            out.push(cast(object, label, true));
+            out.push(cast(label, object, true));
         }
         out
     }

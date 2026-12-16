@@ -60,11 +60,17 @@ interface console {
 
 interface cast {
   use global.{array-buffer, data-view, document, error, object, uint8-array, window};
+  object-to-array-buffer: func(value: borrow<object>) -> result<array-buffer>;
   array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  object-to-data-view: func(value: borrow<object>) -> result<data-view>;
   data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  object-to-document: func(value: borrow<object>) -> result<document>;
   document-to-object: func(value: borrow<document>) -> result<object>;
+  object-to-error: func(value: borrow<object>) -> result<error>;
   error-to-object: func(value: borrow<error>) -> result<object>;
+  object-to-uint8-array: func(value: borrow<object>) -> result<uint8-array>;
   uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  object-to-window: func(value: borrow<object>) -> result<window>;
   window-to-object: func(value: borrow<window>) -> result<object>;
 }
 

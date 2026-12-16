@@ -54,14 +54,23 @@ interface scope {
 
 interface cast {
   use global.{XML-http-request, array-buffer, biquad-filter-node, data-view, error, keywords, object, uint8-array, web-GL2-rendering-context, window};
+  object-to-array-buffer: func(value: borrow<object>) -> result<array-buffer>;
   array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  object-to-biquad-filter-node: func(value: borrow<object>) -> result<biquad-filter-node>;
   biquad-filter-node-to-object: func(value: borrow<biquad-filter-node>) -> result<object>;
+  object-to-data-view: func(value: borrow<object>) -> result<data-view>;
   data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  object-to-error: func(value: borrow<object>) -> result<error>;
   error-to-object: func(value: borrow<error>) -> result<object>;
+  object-to-keywords: func(value: borrow<object>) -> result<keywords>;
   keywords-to-object: func(value: borrow<keywords>) -> result<object>;
+  object-to-uint8-array: func(value: borrow<object>) -> result<uint8-array>;
   uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  object-to-web-GL2-rendering-context: func(value: borrow<object>) -> result<web-GL2-rendering-context>;
   web-GL2-rendering-context-to-object: func(value: borrow<web-GL2-rendering-context>) -> result<object>;
+  object-to-window: func(value: borrow<object>) -> result<window>;
   window-to-object: func(value: borrow<window>) -> result<object>;
+  object-to-XML-http-request: func(value: borrow<object>) -> result<XML-http-request>;
   XML-http-request-to-object: func(value: borrow<XML-http-request>) -> result<object>;
 }
 

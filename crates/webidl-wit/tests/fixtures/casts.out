@@ -51,17 +51,37 @@ interface scope {
 
 interface cast {
   use global.{HTML-element, array-buffer, builder, data-view, element, error, event-target, lonely, node, object, text, uint8-array, window};
+  object-to-array-buffer: func(value: borrow<object>) -> result<array-buffer>;
   array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  object-to-builder: func(value: borrow<object>) -> result<builder>;
   builder-to-object: func(value: borrow<builder>) -> result<object>;
+  object-to-data-view: func(value: borrow<object>) -> result<data-view>;
   data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  node-to-element: func(value: borrow<node>) -> result<element>;
   event-target-to-element: func(value: borrow<event-target>) -> result<element>;
+  object-to-element: func(value: borrow<object>) -> result<element>;
+  element-to-object: func(value: borrow<element>) -> result<object>;
+  object-to-error: func(value: borrow<object>) -> result<error>;
   error-to-object: func(value: borrow<error>) -> result<object>;
+  object-to-event-target: func(value: borrow<object>) -> result<event-target>;
   event-target-to-object: func(value: borrow<event-target>) -> result<object>;
+  element-to-HTML-element: func(value: borrow<element>) -> result<HTML-element>;
+  node-to-HTML-element: func(value: borrow<node>) -> result<HTML-element>;
   event-target-to-HTML-element: func(value: borrow<event-target>) -> result<HTML-element>;
+  object-to-HTML-element: func(value: borrow<object>) -> result<HTML-element>;
+  HTML-element-to-object: func(value: borrow<HTML-element>) -> result<object>;
+  object-to-lonely: func(value: borrow<object>) -> result<lonely>;
   lonely-to-object: func(value: borrow<lonely>) -> result<object>;
   event-target-to-node: func(value: borrow<event-target>) -> result<node>;
+  object-to-node: func(value: borrow<object>) -> result<node>;
+  node-to-object: func(value: borrow<node>) -> result<object>;
+  node-to-text: func(value: borrow<node>) -> result<text>;
   event-target-to-text: func(value: borrow<event-target>) -> result<text>;
+  object-to-text: func(value: borrow<object>) -> result<text>;
+  text-to-object: func(value: borrow<text>) -> result<object>;
+  object-to-uint8-array: func(value: borrow<object>) -> result<uint8-array>;
   uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  object-to-window: func(value: borrow<object>) -> result<window>;
   window-to-object: func(value: borrow<window>) -> result<object>;
 }
 

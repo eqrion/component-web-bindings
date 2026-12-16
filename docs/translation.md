@@ -414,25 +414,27 @@ This follows the `wasm:js/cast` convention in `Web-Preview-Conventions.md` (#781
 
 ```wit
 interface cast {
-  event-target-to-node: func(value: borrow<event-target>) -> result<node>;
+  node-to-element: func(value: borrow<node>) -> result<element>;
   event-target-to-element: func(value: borrow<event-target>) -> result<element>;
-  event-target-to-object: func(value: borrow<event-target>) -> result<object>;
+  object-to-element: func(value: borrow<object>) -> result<element>;
+  element-to-object: func(value: borrow<element>) -> result<object>;
 }
 ```
 
-- Downcasts: every resource with a parent gets one, and the param is the hierarchy root. Upcasts are free with subtyping, so any descendant can be passed. They return `result`, since a failed downcast is expected.
-- There's no `object` top type. Interfaces with no parent stay roots, and each root except `object` gets `<root>-to-object` (see [`any`](#any)). It returns `result` too: the `object` brand check is `instanceof Object`, which fails for cross-realm objects (gap 10).
+- Downcasts: every resource gets one from each of its ancestors. They return `result`, since a failed downcast is expected.
+- The generator emits every pair and leaves it to downstream tools to drop the ones a component doesn't use. Each resource gets one function per ancestor (two without subtyping), plus two for `object`, so the count grows with hierarchy depth.
+- There's no `object` top type in WIT. `object` acts as an ancestor of every resource here, so each resource also gets `object-to-<r>` (for example, for an `object` from a `js-value-own`) and `<r>-to-object` (for passing it as `any`, see [`any`](#any)). Both return `result`: the `object` brand check is `instanceof Object`, which fails for cross-realm objects (gap 10).
 - There's no "most specific subtype" cast, because #781 only allows a single result type. Dynamic languages can try downcasts from most- to least-derived to pick a wrapper class.
 
-Without subtyping, there are no implicit upcasts, so every resource with a parent also gets:
+Without subtyping, there are no implicit upcasts, so every resource also gets an upcast to each of its ancestors:
 
 ```wit
 element-to-node: func(value: borrow<element>) -> node;
+element-to-event-target: func(value: borrow<element>) -> event-target;
 ```
 
-- The upcast returns the parent directly instead of a `result`, since the value already passed `R`'s brand check, so it can't trap. Deeper upcasts chain, which bindings can hide (`From<Element> for EventTarget`).
-- It targets the parent instead of the root, so passing an `element` to `append-child(borrow<node>)` takes one call.
-- Downcasts need no changes, since their root param is reachable through upcasts.
+- An upcast returns the ancestor directly instead of a `result`, since the value already passed `R`'s brand check, so it can't trap.
+- With subtyping, upcasts are implicit, so they aren't emitted.
 
 ## `any`
 
@@ -450,7 +452,7 @@ data: get() -> option<js-value-own>;               // result
 - WebIDL `object` lowers to the prelude resource `object`. It's not a supertype of other resources. Its brand check is a real object check (`v` is an Object), not `instanceof Object`, so objects from other realms (iframes) convert too. The JS-API needs to special-case this (gap).
 - In overload sets, `any` has every kind, so `f(DOMString)` and `f(any)` conflict.
 
-Without a top type, a guest can't pass an `element` where `any` is expected. With `casts`, each hierarchy root gets `<root>-to-object` in `wasm:js/cast` (`event-target-to-object: func(value: borrow<event-target>) -> result<object>`).
+Without a top type, a guest can't pass an `element` where `any` is expected. With `casts`, each resource gets `<r>-to-object` in `wasm:js/cast` (`element-to-object: func(value: borrow<element>) -> result<object>`), and `object-to-<r>` to get it back.
 
 ## Promises
 
