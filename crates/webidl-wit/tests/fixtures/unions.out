@@ -2,6 +2,7 @@
 // dropped[symbol] Unions.resultUnsupported: `symbol` is unsupported
 // dropped[union-case] Unions.conflict: case dropped: `s32` is indistinguishable from `bool`
 // dropped[union-case] Unions.enumConflict: case dropped: `string` is indistinguishable from `mode`
+// dropped[union-case] Unions.enumNumeric: case dropped: `s32` is indistinguishable from `mode`
 // dropped[union-case] Unions.droppedCase: case dropped: `symbol` is unsupported
 // warning[union-lossy] Unions.resultLossy: `bool` is indistinguishable from `f64`, so it converts to `f64`
 package wasm:js;
@@ -24,26 +25,7 @@ interface global {
   }
   resource event;
   resource node;
-  resource object {
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(event)
-    cast-from: static func(value: borrow<event>) -> option<object>;
-    @overload(node)
-    cast-from: static func(value: borrow<node>) -> option<object>;
-    @overload(request)
-    cast-from: static func(value: borrow<request>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(unions)
-    cast-from: static func(value: borrow<unions>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
+  resource object;
   resource request;
   resource uint8-array {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
@@ -63,6 +45,8 @@ interface global {
     field: func(w: with-union) -> result<_, error>;
     conflict: func(a: bool) -> result<_, error>;
     enum-conflict: func(a: mode) -> result<_, error>;
+    enum-numeric: func(a: mode) -> result<_, error>;
+    result-enum-numeric: func() -> result<shade-or-f64, error>;
     dropped-case: func(a: string) -> result<_, error>;
     result-lossy: func() -> result<f64, error>;
     with-undefined: func() -> result<option<event>, error>;
@@ -80,6 +64,8 @@ interface global {
     a,
     b,
   }
+  /// One of "light", "dark".
+  type shade = string;
   union node-or-string {
     node(borrow<node>),
     %string(string),
@@ -99,6 +85,10 @@ interface global {
   union request-info-own {
     request(request),
     %string(string),
+  }
+  union shade-or-f64 {
+    shade(shade),
+    %f64(f64),
   }
   union string-list-or-string {
     string-list(list<string>),
@@ -126,8 +116,22 @@ interface global {
 interface scope {
 }
 
+interface cast {
+  use global.{array-buffer, data-view, error, event, node, object, request, uint8-array, unions, window};
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  event-to-object: func(value: borrow<event>) -> result<object>;
+  node-to-object: func(value: borrow<node>) -> result<object>;
+  request-to-object: func(value: borrow<request>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  unions-to-object: func(value: borrow<unions>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
+}
+
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
+  import cast;
 }

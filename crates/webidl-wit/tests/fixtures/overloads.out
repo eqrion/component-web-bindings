@@ -83,26 +83,7 @@ interface global {
   }
   resource image-bitmap;
   resource node;
-  resource object {
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(canvas)
-    cast-from: static func(value: borrow<canvas>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(image-bitmap)
-    cast-from: static func(value: borrow<image-bitmap>) -> option<object>;
-    @overload(node)
-    cast-from: static func(value: borrow<node>) -> option<object>;
-    @overload(path2-D)
-    cast-from: static func(value: borrow<path2-D>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
+  resource object;
   resource path2-D;
   resource uint8-array {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
@@ -129,8 +110,22 @@ interface global {
 interface scope {
 }
 
+interface cast {
+  use global.{array-buffer, canvas, data-view, error, image-bitmap, node, object, path2-D, uint8-array, window};
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  canvas-to-object: func(value: borrow<canvas>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  image-bitmap-to-object: func(value: borrow<image-bitmap>) -> result<object>;
+  node-to-object: func(value: borrow<node>) -> result<object>;
+  path2-D-to-object: func(value: borrow<path2-D>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
+}
+
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
+  import cast;
 }

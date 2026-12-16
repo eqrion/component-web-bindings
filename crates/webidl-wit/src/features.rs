@@ -8,23 +8,26 @@ pub struct Features {
     /// Resource subtyping (unposted). Without it, inherited members are copied
     /// into each resource and there are no upcasts.
     pub subtyping: bool,
-    /// `union` (component-model #724). Without it, only unions that collapse
+    /// `union` (component-model #766). Without it, only unions that collapse
     /// to a single case are emitted.
     pub unions: bool,
     /// `[overload]` names (component-model #742). Without them, overloads get
     /// distinct labels with the operation as their external-id, and only the
     /// first constructor is kept.
     pub overloads: bool,
-    /// The `wasm:js/callback` builtin (revised component-model #743). Without
-    /// it, members that use callback types are dropped.
+    /// The web preview 2 `wasm:js/callbacks` convention (component-model
+    /// #779). The guest's classes are top-level resource exports, which need
+    /// placeholder WIT syntax. Without it, members that use callback types
+    /// are dropped.
     pub callbacks: bool,
-    /// Promises emulated with a `promise` resource whose `then` takes
-    /// callbacks, until `future<T>` lands in the JS-API. Needs `callbacks`
-    /// and `unions` (rejection reasons are `any`). Without it, members that
-    /// use promises are dropped.
+    /// Promises emulated with one `Promise` resource per fulfilled type,
+    /// whose `then` takes callbacks, until `future<T>` lands in the JS-API.
+    /// Needs `callbacks` and `unions` (rejection reasons are `any`). Without
+    /// it, members that use promises are dropped.
     pub promises: bool,
-    /// The JS-API's special-cased `cast`, `cast-from` and (without
-    /// subtyping) `upcast` members. Without it, there are no downcasts.
+    /// The web preview 2 `wasm:js/cast` convention (component-model #781):
+    /// downcasts, casts to `object` and (without subtyping) upcasts. Without
+    /// it, there are no casts.
     pub casts: bool,
 }
 

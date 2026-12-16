@@ -4,27 +4,20 @@
 package wasm:js;
 
 interface global {
-  use callback.{callback};
+  use callbacks.{event-handler-non-null, event-listener, frame-request-callback, nested, node-filter};
   resource array-buffer {
     constructor(length: f64) -> result<array-buffer, error>;
     byte-length: get() -> f64;
     slice: func(begin: option<f64>, end: option<f64>) -> result<array-buffer, error>;
   }
   resource callbacks {
-    /// `callback` expects class `event-listener`.
-    add-event-listener: func(%type: string, callback: option<borrow<callback>>) -> result<_, error>;
-    /// `callback` expects class `nested`.
-    nested: func(callback: borrow<callback>) -> result<_, error>;
-    /// Returns class `node-filter`.
-    filter: get() -> option<callback>;
-    /// `value` expects class `node-filter`.
-    filter: set(value: option<callback>) -> result<_, error>;
-    /// Returns class `event-handler-non-null`.
-    onclick: get() -> option<callback>;
-    /// `value` expects class `event-handler-non-null`.
-    onclick: set(value: option<callback>) -> result<_, error>;
-    /// `a` expects class `event-listener`.
-    either: func(a: callback-or-string) -> result<_, error>;
+    add-event-listener: func(%type: string, callback: option<borrow<event-listener>>) -> result<_, error>;
+    nested: func(callback: borrow<nested>) -> result<_, error>;
+    filter: get() -> option<node-filter>;
+    filter: set(value: option<node-filter>) -> result<_, error>;
+    onclick: get() -> option<event-handler-non-null>;
+    onclick: set(value: option<event-handler-non-null>) -> result<_, error>;
+    either: func(a: event-listener-or-string) -> result<_, error>;
   }
   resource data-view {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, byte-length: option<f64>) -> result<data-view, error>;
@@ -39,26 +32,7 @@ interface global {
   resource event;
   resource HTML-element;
   resource node;
-  resource object {
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(callbacks)
-    cast-from: static func(value: borrow<callbacks>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(event)
-    cast-from: static func(value: borrow<event>) -> option<object>;
-    @overload(HTML-element)
-    cast-from: static func(value: borrow<HTML-element>) -> option<object>;
-    @overload(node)
-    cast-from: static func(value: borrow<node>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
+  resource object;
   resource uint8-array {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
     buffer: get() -> array-buffer;
@@ -66,17 +40,14 @@ interface global {
     slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
   }
   resource window {
-    /// `callback` expects class `frame-request-callback`.
-    request-animation-frame: func(callback: borrow<callback>) -> result<u32, error>;
+    request-animation-frame: func(callback: borrow<frame-request-callback>) -> result<u32, error>;
   }
-  /// `onframe` expects class `frame-request-callback`.
-  /// `filter` expects class `node-filter`.
   record init {
-    onframe: option<callback>,
-    filter: option<callback>,
+    onframe: option<frame-request-callback>,
+    filter: option<node-filter>,
   }
-  union callback-or-string {
-    callback(borrow<callback>),
+  union event-listener-or-string {
+    event-listener(borrow<event-listener>),
     %string(string),
   }
   union js-value-own {
@@ -87,51 +58,68 @@ interface global {
 }
 
 interface scope {
-  use callback.{callback};
+  use callbacks.{frame-request-callback};
   use global.{error};
-  /// `callback` expects class `frame-request-callback`.
-  request-animation-frame: func(callback: borrow<callback>) -> result<u32, error>;
-}
-
-interface callback {
-  resource callback {
-    event-handler-non-null: static func(rep: u64) -> callback;
-    event-listener: static func(rep: u64) -> callback;
-    frame-request-callback: static func(rep: u64) -> callback;
-    nested: static func(rep: u64) -> callback;
-    node-filter: static func(rep: u64) -> callback;
-  }
+  request-animation-frame: func(callback: borrow<frame-request-callback>) -> result<u32, error>;
 }
 
 interface callbacks {
-  use callback.{callback};
-  use global.{event, init, js-value-own, node};
   resource event-handler-non-null {
     constructor(rep: u64);
-    call: func(event: event) -> option<js-value-own>;
   }
   resource event-listener {
     constructor(rep: u64);
-    call: func(event: event);
   }
   resource frame-request-callback {
     constructor(rep: u64);
-    call: func(time: f64);
   }
   resource nested {
     constructor(rep: u64);
-    call: func(inner: callback, init: init);
   }
   resource node-filter {
     constructor(rep: u64);
-    call: func(node: node) -> u16;
   }
+}
+
+interface cast {
+  use global.{HTML-element, array-buffer, callbacks, data-view, error, event, node, object, uint8-array, window};
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  callbacks-to-object: func(value: borrow<callbacks>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  event-to-object: func(value: borrow<event>) -> result<object>;
+  HTML-element-to-object: func(value: borrow<HTML-element>) -> result<object>;
+  node-to-object: func(value: borrow<node>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
 }
 
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
-  import callback;
-  export callbacks: callbacks;
+  import callbacks;
+  import cast;
+  use callbacks.{event-listener as event-listener-type};
+  use global.{event, init, js-value-own, node};
+  export resource event-handler-non-null {
+    constructor(rep: u64);
+    call: func(event: event) -> option<js-value-own>;
+  }
+  export resource event-listener {
+    constructor(rep: u64);
+    call: func(event: event);
+  }
+  export resource frame-request-callback {
+    constructor(rep: u64);
+    call: func(time: f64);
+  }
+  export resource nested {
+    constructor(rep: u64);
+    call: func(inner: event-listener-type, init: init);
+  }
+  export resource node-filter {
+    constructor(rep: u64);
+    call: func(node: node) -> u16;
+  }
 }

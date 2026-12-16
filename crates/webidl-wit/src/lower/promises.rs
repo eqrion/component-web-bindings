@@ -1,27 +1,32 @@
-//! Emulating promises with a `promise` resource and callbacks, until the
+//! Emulating promises with typed promise resources and callbacks, until the
 //! JS-API converts `future<T>`.
 //!
-//! A returned `Promise<T>` is an `own<promise>`, and `T` is erased. The
-//! guest calls `then` with `callback`s made from exported classes, whose
+//! A returned `Promise<T>` is an `own<promise-<T>>`, a resource for global
+//! `Promise`. Its `then` takes callbacks made from exported classes, whose
 //! `call` signatures type the settled value: `fulfilled-<T>` takes a `T` and
 //! `rejected` takes the reason as `any`.
 
-use super::callbacks::{CALLBACK, Class};
+use super::callbacks::Class;
 use super::unions::case_label;
 use super::{Lower, Pos, Unsupported};
 use crate::idl::Type as T;
 use crate::wit::{self, Func, FuncKind};
 
-/// The resource for global `Promise`.
+/// The resource for `Promise<undefined>`, which `then` returns.
 pub(super) const PROMISE: &str = "promise";
-/// The WebIDL name of the `promise` case in a promise param's union.
-/// `Promise` is a WebIDL keyword, so no definition can have this name.
-pub(super) const PROMISE_IDL: &str = "Promise";
 
 /// The union a `Promise<T>` param lowers through. WebIDL converts the
 /// argument with `PromiseResolve`, so the guest can pass a promise or a `T`.
 pub(super) fn promise_union(t: &T) -> T {
-    T::Union(vec![T::Named(PROMISE_IDL.into()), t.clone()])
+    T::Union(vec![T::PromiseHandle(Box::new(t.clone())), t.clone()])
+}
+
+/// The promise resource for a `Promise<T>`, and the class its `then` takes
+/// for fulfillment.
+#[derive(Clone)]
+pub(super) struct PromiseType {
+    pub label: String,
+    pub fulfilled: Class,
 }
 
 impl Lower<'_> {
@@ -36,29 +41,31 @@ impl Lower<'_> {
         }
         match pos {
             Pos::Param => self.ty_in(&promise_union(t), pos, stack),
-            Pos::Result => {
-                self.fulfilled(t)?;
-                self.rejected()?;
-                Ok(self.promise_handle(pos))
-            }
+            Pos::Result => self.promise_handle(t, pos),
         }
     }
 
-    pub(super) fn promise_handle(&self, pos: Pos) -> wit::Type {
-        match pos {
-            Pos::Param => wit::Type::Borrow(PROMISE.into()),
-            Pos::Result => wit::Type::Named(PROMISE.into()),
-        }
+    /// A handle to the promise resource for `Promise<t>`.
+    pub(super) fn promise_handle(&self, t: &T, pos: Pos) -> Result<wit::Type, Unsupported> {
+        let label = self.promise_type(t)?.label;
+        self.rejected()?;
+        self.promise_labels.borrow_mut().insert(label.clone());
+        Ok(match pos {
+            Pos::Param => wit::Type::Borrow(label),
+            Pos::Result => wit::Type::Named(label),
+        })
     }
 
-    /// The class for `on-fulfilled` callbacks of a `Promise<t>`.
-    pub(super) fn fulfilled(&self, t: &T) -> Result<Class, Unsupported> {
+    pub(super) fn promise_type(&self, t: &T) -> Result<PromiseType, Unsupported> {
         Ok(match t {
-            T::Undefined => Class {
-                label: "fulfilled".into(),
-                params: Vec::new(),
-                result: None,
-                marks: Vec::new(),
+            T::Undefined => PromiseType {
+                label: PROMISE.into(),
+                fulfilled: Class {
+                    label: "fulfilled".into(),
+                    params: Vec::new(),
+                    result: None,
+                    marks: Vec::new(),
+                },
             },
             t => {
                 let ty = self.ty(t, Pos::Result)?;
@@ -66,11 +73,14 @@ impl Lower<'_> {
                     T::Any => "any".into(),
                     _ => case_label(&ty),
                 };
-                Class {
-                    label: format!("fulfilled-{suffix}"),
-                    params: vec![("value".into(), ty)],
-                    result: None,
-                    marks: vec![(t.clone(), Pos::Result)],
+                PromiseType {
+                    label: format!("{PROMISE}-{suffix}"),
+                    fulfilled: Class {
+                        label: format!("fulfilled-{suffix}"),
+                        params: vec![("value".into(), ty)],
+                        result: None,
+                        marks: vec![(t.clone(), Pos::Result)],
+                    },
                 }
             }
         })
@@ -86,33 +96,33 @@ impl Lower<'_> {
         })
     }
 
-    /// The `promise` resource. The promise `then` returns resolves once the
+    /// A promise resource. The promise `then` returns resolves once the
     /// callback returns, with `undefined`.
-    pub(super) fn promise_resource(&self) -> wit::Resource {
-        let callback = |name: &str| {
+    pub(super) fn promise_resource(&self, p: &PromiseType) -> wit::Resource {
+        let callback = |name: &str, class: &str| {
             (
                 name.to_string(),
-                wit::Type::Option(Box::new(wit::Type::Borrow(CALLBACK.into()))),
+                wit::Type::Option(Box::new(wit::Type::Borrow(class.into()))),
             )
         };
         wit::Resource {
-            name: PROMISE.into(),
-            external_id: None,
+            name: p.label.clone(),
+            external_id: (p.label != PROMISE).then(|| "Promise".into()),
             parent: None,
             members: vec![Func {
                 name: "then".into(),
                 external_id: None,
                 overload: None,
                 kind: FuncKind::Func,
-                params: vec![callback("on-fulfilled"), callback("on-rejected")],
+                params: vec![
+                    callback("on-fulfilled", &p.fulfilled.label),
+                    callback("on-rejected", "rejected"),
+                ],
                 result: Some(wit::Type::Result(
-                    Some(Box::new(self.promise_handle(Pos::Result))),
+                    Some(Box::new(wit::Type::Named(PROMISE.into()))),
                     self.error_type(),
                 )),
-                docs: vec![
-                    "`on-fulfilled` expects the `fulfilled` class for the promise's type.".into(),
-                    "`on-rejected` expects class `rejected`.".into(),
-                ],
+                docs: Vec::new(),
             }],
             docs: Vec::new(),
         }

@@ -15,48 +15,23 @@ interface global {
     byte-offset: get() -> f64;
     byte-length: get() -> f64;
   }
-  resource element: node {
-    cast-from: static func(value: borrow<event-target>) -> option<element>;
-  }
+  resource element: node;
   resource error {
     name: get() -> string;
     message: get() -> string;
   }
   resource event-target {
-    cast: func() -> event-target-cast;
     dispatch: func() -> result<_, error>;
   }
-  resource HTML-element: element {
-    cast-from: static func(value: borrow<event-target>) -> option<HTML-element>;
-  }
+  resource HTML-element: element;
   resource lonely {
     log: func(value: option<js-value>) -> result<_, error>;
   }
   resource node: event-target {
-    cast-from: static func(value: borrow<event-target>) -> option<node>;
     append-child: func(node: borrow<node>) -> result<node, error>;
   }
-  resource object {
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(builder)
-    cast-from: static func(value: borrow<builder>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(event-target)
-    cast-from: static func(value: borrow<event-target>) -> option<object>;
-    @overload(lonely)
-    cast-from: static func(value: borrow<lonely>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
-  resource text: node {
-    cast-from: static func(value: borrow<event-target>) -> option<text>;
-  }
+  resource object;
+  resource text: node;
   resource uint8-array {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
     buffer: get() -> array-buffer;
@@ -64,13 +39,6 @@ interface global {
     slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
   }
   resource window;
-  union event-target-cast {
-    HTML-element(HTML-element),
-    element(element),
-    text(text),
-    node(node),
-    event-target(event-target),
-  }
   union js-value {
     object(borrow<object>),
     %string(string),
@@ -81,8 +49,25 @@ interface global {
 interface scope {
 }
 
+interface cast {
+  use global.{HTML-element, array-buffer, builder, data-view, element, error, event-target, lonely, node, object, text, uint8-array, window};
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  builder-to-object: func(value: borrow<builder>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  event-target-to-element: func(value: borrow<event-target>) -> result<element>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  event-target-to-object: func(value: borrow<event-target>) -> result<object>;
+  event-target-to-HTML-element: func(value: borrow<event-target>) -> result<HTML-element>;
+  lonely-to-object: func(value: borrow<lonely>) -> result<object>;
+  event-target-to-node: func(value: borrow<event-target>) -> result<node>;
+  event-target-to-text: func(value: borrow<event-target>) -> result<text>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
+}
+
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
+  import cast;
 }

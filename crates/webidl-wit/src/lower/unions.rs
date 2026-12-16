@@ -1,15 +1,14 @@
-//! Lowering WebIDL unions to #724 `union`s.
+//! Lowering WebIDL unions to #766 `union`s.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::callbacks::CALLBACK;
-use super::promises::{PROMISE, PROMISE_IDL, promise_union};
+use super::promises::{PROMISE, promise_union};
 use super::{JS_VALUE, Lower, OBJECT, Pos, Unsupported, option, referenced_types};
 use crate::idl::Type as T;
 use crate::names;
 use crate::wit;
 
-/// The #724 distinguishable kind of a case payload.
+/// A #766 distinguishable kind. A case payload has one or more.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Kind {
     Numeric,
@@ -52,6 +51,8 @@ const TYPED_ARRAYS: &[&str] = &[
 
 impl Lower<'_> {
     /// Lowers `t`, a union or a typedef `typedef` of one (possibly nullable).
+    /// #766 rejects `option`, `result` and `union` cases, so those are
+    /// handled like unlowerable cases.
     ///
     /// Members are flattened, lowered and deduped by WIT type. Nullable
     /// members and `undefined` become an outer `option`. A param union drops
@@ -70,7 +71,7 @@ impl Lower<'_> {
         let mut nullable = false;
         self.flatten_union(t, &mut members, &mut nullable);
 
-        let mut cases: Vec<(String, wit::Type, Kind)> = Vec::new();
+        let mut cases: Vec<(String, wit::Type, Vec<Kind>)> = Vec::new();
         let mut notes = Vec::new();
         let mut first_error = None;
         for member in members {
@@ -87,19 +88,31 @@ impl Lower<'_> {
                 continue;
             }
             let label = case_label(&ty);
-            let kind = self.kind(member);
-            if let Some((other, kept, _)) = cases.iter().find(|(_, _, k)| *k == kind) {
+            if !self.can_be_case(&ty) {
+                let reason = format!("`{label}` can't be a union case");
+                match pos {
+                    Pos::Param => notes.push(Note::Dropped(format!("case dropped: {reason}"))),
+                    Pos::Result => return Err(Unsupported::UnionConflict(reason)),
+                }
+                continue;
+            }
+            let kinds = self.kinds_of(member, pos);
+            let conflict = cases.iter().find_map(|(other, kept, other_kinds)| {
+                let kind = kinds.iter().find(|k| other_kinds.contains(k))?;
+                Some((other, kept, kind))
+            });
+            if let Some((other, kept, kind)) = conflict {
                 let conflict = format!("`{label}` is indistinguishable from `{other}`");
                 match pos {
                     Pos::Param => notes.push(Note::Dropped(format!("case dropped: {conflict}"))),
-                    Pos::Result if converts(&kind, kept, &ty) => notes.push(Note::Lossy(format!(
+                    Pos::Result if converts(kind, kept, &ty) => notes.push(Note::Lossy(format!(
                         "{conflict}, so it converts to `{other}`"
                     ))),
                     Pos::Result => return Err(Unsupported::UnionConflict(conflict)),
                 }
                 continue;
             }
-            cases.push((label, ty, kind));
+            cases.push((label, ty, kinds));
         }
 
         let ty = match cases.len() {
@@ -184,15 +197,24 @@ impl Lower<'_> {
         }
     }
 
-    /// The kinds of `t`'s values, one per member if it's a union.
+    /// The kinds of a param of type `t`, over all members if it's a union.
     pub(super) fn kinds(&self, t: &T) -> Vec<Kind> {
         let mut members = Vec::new();
         self.flatten_union(t, &mut members, &mut false);
-        members.into_iter().map(|m| self.kind(m)).collect()
+        let mut out = Vec::new();
+        for m in members {
+            for k in self.kinds_of(m, Pos::Param) {
+                if !out.contains(&k) {
+                    out.push(k);
+                }
+            }
+        }
+        out
     }
 
-    /// The kind of a member that lowered successfully.
-    fn kind(&self, t: &T) -> Kind {
+    /// The kinds of a member that lowered successfully.
+    fn kinds_of(&self, t: &T, pos: Pos) -> Vec<Kind> {
+        let one = |k| vec![k];
         match t {
             T::Boolean
             | T::Byte
@@ -205,26 +227,40 @@ impl Lower<'_> {
             | T::UnsignedLongLong
             | T::Float
             | T::Double
-            | T::BigInt => Kind::Numeric,
-            T::DOMString | T::USVString | T::ByteString => Kind::String,
-            T::Sequence(_) | T::FrozenArray(_) | T::ObservableArray(_) => Kind::List,
+            | T::BigInt => one(Kind::Numeric),
+            T::DOMString | T::USVString | T::ByteString => one(Kind::String),
+            T::Sequence(_) | T::FrozenArray(_) | T::ObservableArray(_) => one(Kind::List),
             T::Named(n)
                 if BUFFER_TYPEDEFS.contains(&n.as_str()) || TYPED_ARRAYS.contains(&n.as_str()) =>
             {
-                Kind::List
+                one(Kind::List)
             }
-            T::Named(n) if n == "WindowProxy" => Kind::Resource("Window".into()),
-            T::Object => Kind::Resource(OBJECT.into()),
-            T::Promise(_) => Kind::Resource(PROMISE.into()),
-            T::Named(n) if n == PROMISE_IDL => Kind::Resource(PROMISE.into()),
-            T::Named(n) if self.resources.contains_key(n) => Kind::Resource(n.clone()),
-            T::Named(n) if self.classes.contains_key(n) => Kind::Resource(CALLBACK.into()),
-            T::Named(n) if self.defs.enums.contains_key(n) => Kind::String,
-            T::Named(n) => match self.defs.typedefs.get(n) {
-                Some(target) => self.kind(target),
-                None => Kind::Object,
+            T::Named(n) if n == "WindowProxy" => one(Kind::Resource("Window".into())),
+            T::Object => one(Kind::Resource(OBJECT.into())),
+            // Every promise resource has the same brand.
+            T::Promise(_) | T::PromiseHandle(_) => one(Kind::Resource(PROMISE.into())),
+            T::Named(n) if self.resources.contains_key(n) => one(Kind::Resource(n.clone())),
+            T::Named(n) if self.classes.contains_key(n) => one(Kind::Resource(n.clone())),
+            // A param enum may be a WIT `enum`, which is numeric and string.
+            // Result enums are always `string`.
+            T::Named(n) if self.defs.enums.contains_key(n) => match pos {
+                Pos::Param => vec![Kind::Numeric, Kind::String],
+                Pos::Result => one(Kind::String),
             },
-            _ => Kind::Object,
+            T::Named(n) => match self.defs.typedefs.get(n) {
+                Some(target) => self.kinds_of(target, pos),
+                None => one(Kind::Object),
+            },
+            _ => one(Kind::Object),
+        }
+    }
+
+    /// Whether #766 allows a value of WIT type `t` as a union case.
+    fn can_be_case(&self, t: &wit::Type) -> bool {
+        match t {
+            wit::Type::Option(_) | wit::Type::Result(..) => false,
+            wit::Type::Named(n) => !self.unions.borrow().contains_key(n),
+            _ => true,
         }
     }
 
@@ -234,9 +270,12 @@ impl Lower<'_> {
             wit::Type::Map(k, v) => self.has_resource(k) || self.has_resource(v),
             wit::Type::Borrow(_) => true,
             wit::Type::Named(n) => {
-                n == CALLBACK
-                    || n == PROMISE
+                self.promise_labels.borrow().contains(n)
                     || self.resources.values().any(|r| r.label == *n)
+                    || self
+                        .classes
+                        .values()
+                        .any(|c| c.as_ref().is_ok_and(|c| c.label == *n))
                     || self
                         .unions
                         .borrow()

@@ -121,7 +121,12 @@ pub struct WorldItem {
 pub struct World {
     pub name: String,
     pub imports: Vec<WorldItem>,
-    pub exports: Vec<WorldItem>,
+    /// Types the exported resources use.
+    pub uses: Vec<Use>,
+    /// Resources exported at the top level, for the #779 callbacks
+    /// convention. WIT can't express these, so they're printed with the
+    /// placeholder syntax `export resource r { ... }`.
+    pub export_resources: Vec<Resource>,
 }
 
 #[derive(Clone, Debug)]
@@ -266,26 +271,44 @@ fn func(out: &mut String, indent: &str, f: &Func) {
     writeln!(out, "{indent}{line}").unwrap();
 }
 
+/// Prints `r`, with `keyword` being `resource` or `export resource`.
+fn resource(out: &mut String, keyword: &str, r: &Resource) {
+    docs(out, "  ", &r.docs);
+    external_id(out, "  ", &r.external_id);
+    let parent = r
+        .parent
+        .as_ref()
+        .map(|p| format!(": {}", Id(p)))
+        .unwrap_or_default();
+    if r.members.is_empty() {
+        writeln!(out, "  {keyword} {}{parent};", Id(&r.name)).unwrap();
+    } else {
+        writeln!(out, "  {keyword} {}{parent} {{", Id(&r.name)).unwrap();
+        for m in &r.members {
+            func(out, "    ", m);
+        }
+        writeln!(out, "  }}").unwrap();
+    }
+}
+
+fn uses(out: &mut String, uses: &[Use]) {
+    for u in uses {
+        let names = u
+            .names
+            .iter()
+            .map(|(n, alias)| match alias {
+                Some(a) => format!("{} as {}", Id(n), Id(a)),
+                None => Id(n).to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(out, "  use {}.{{{names}}};", Id(&u.interface)).unwrap();
+    }
+}
+
 fn type_def(out: &mut String, t: &TypeDef) {
     match t {
-        TypeDef::Resource(r) => {
-            docs(out, "  ", &r.docs);
-            external_id(out, "  ", &r.external_id);
-            let parent = r
-                .parent
-                .as_ref()
-                .map(|p| format!(": {}", Id(p)))
-                .unwrap_or_default();
-            if r.members.is_empty() {
-                writeln!(out, "  resource {}{parent};", Id(&r.name)).unwrap();
-            } else {
-                writeln!(out, "  resource {}{parent} {{", Id(&r.name)).unwrap();
-                for m in &r.members {
-                    func(out, "    ", m);
-                }
-                writeln!(out, "  }}").unwrap();
-            }
-        }
+        TypeDef::Resource(r) => resource(out, "resource", r),
         TypeDef::Record {
             name,
             fields,
@@ -337,18 +360,7 @@ impl fmt::Display for Package {
             writeln!(out).unwrap();
             docs(&mut out, "", &i.docs);
             writeln!(out, "interface {} {{", Id(&i.name)).unwrap();
-            for u in &i.uses {
-                let names = u
-                    .names
-                    .iter()
-                    .map(|(n, alias)| match alias {
-                        Some(a) => format!("{} as {}", Id(n), Id(a)),
-                        None => Id(n).to_string(),
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                writeln!(out, "  use {}.{{{names}}};", Id(&u.interface)).unwrap();
-            }
+            uses(&mut out, &i.uses);
             for t in &i.types {
                 type_def(&mut out, t);
             }
@@ -359,16 +371,18 @@ impl fmt::Display for Package {
         }
         writeln!(out).unwrap();
         writeln!(out, "world {} {{", Id(&self.world.name)).unwrap();
-        let imports = self.world.imports.iter().map(|i| ("import", i));
-        let exports = self.world.exports.iter().map(|e| ("export", e));
-        for (keyword, item) in imports.chain(exports) {
+        for item in &self.world.imports {
             external_id(&mut out, "  ", &item.external_id);
             match &item.name {
                 Some(name) => {
-                    writeln!(out, "  {keyword} {}: {};", Id(name), Id(&item.interface)).unwrap()
+                    writeln!(out, "  import {}: {};", Id(name), Id(&item.interface)).unwrap()
                 }
-                None => writeln!(out, "  {keyword} {};", Id(&item.interface)).unwrap(),
+                None => writeln!(out, "  import {};", Id(&item.interface)).unwrap(),
             }
+        }
+        uses(&mut out, &self.world.uses);
+        for r in &self.world.export_resources {
+            resource(&mut out, "export resource", r);
         }
         writeln!(out, "}}").unwrap();
         f.write_str(&out)

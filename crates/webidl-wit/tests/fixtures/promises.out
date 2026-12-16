@@ -2,7 +2,7 @@
 package wasm:js;
 
 interface global {
-  use callback.{callback};
+  use callbacks.{fulfilled, fulfilled-any, fulfilled-array-buffer, fulfilled-optional-response-init, fulfilled-response, fulfilled-response-list, fulfilled-string, promise-callback, rejected};
   resource array-buffer {
     constructor(length: f64) -> result<array-buffer, error>;
     byte-length: get() -> f64;
@@ -19,42 +19,19 @@ interface global {
     message: get() -> string;
   }
   resource fetch-event {
-    respond-with: func(r: promise-or-response) -> result<_, error>;
-    wait-until: func(f: option<promise-or-object-or-string-or-f64>) -> result<_, error>;
-    /// `cb` expects class `promise-callback`.
-    with-callback: func(cb: borrow<callback>) -> result<_, error>;
+    respond-with: func(r: promise-response-or-response) -> result<_, error>;
+    wait-until: func(f: option<promise-any-or-object-or-string-or-f64>) -> result<_, error>;
+    with-callback: func(cb: borrow<promise-callback>) -> result<_, error>;
   }
-  resource object {
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(fetch-event)
-    cast-from: static func(value: borrow<fetch-event>) -> option<object>;
-    @overload(response)
-    cast-from: static func(value: borrow<response>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
+  resource object;
   resource response {
     constructor(init: option<response-init>) -> result<response, error>;
-    /// Returns a promise for class `fulfilled-string`.
-    text: func() -> result<promise, error>;
-    /// Returns a promise for class `fulfilled`.
+    text: func() -> result<promise-string, error>;
     close: func() -> result<promise, error>;
-    /// Returns a promise for class `fulfilled-response-list`.
-    all: func() -> result<promise, error>;
-    /// Returns a promise for class `fulfilled-any`.
-    json: func() -> result<promise, error>;
-    /// Returns a promise for class `fulfilled-optional-response-init`.
-    init: func() -> result<promise, error>;
-    /// Returns a promise for class `fulfilled-array-buffer`.
-    array-buffer: func() -> result<promise, error>;
-    /// Returns a promise for class `fulfilled`.
+    all: func() -> result<promise-response-list, error>;
+    json: func() -> result<promise-any, error>;
+    init: func() -> result<promise-optional-response-init, error>;
+    array-buffer: func() -> result<promise-array-buffer, error>;
     closed: get() -> promise;
   }
   resource uint8-array {
@@ -64,98 +41,142 @@ interface global {
     slice: func(start: option<f64>, end: option<f64>) -> result<list<u8>, error>;
   }
   resource window {
-    /// Returns a promise for class `fulfilled-response`.
-    fetch: func(input: string) -> result<promise, error>;
+    fetch: func(input: string) -> result<promise-response, error>;
   }
   record response-init {
     status-text: option<string>,
   }
   resource promise {
-    /// `on-fulfilled` expects the `fulfilled` class for the promise's type.
-    /// `on-rejected` expects class `rejected`.
-    then: func(on-fulfilled: option<borrow<callback>>, on-rejected: option<borrow<callback>>) -> result<promise, error>;
+    then: func(on-fulfilled: option<borrow<fulfilled>>, on-rejected: option<borrow<rejected>>) -> result<promise, error>;
+  }
+  @external-id("Promise")
+  resource promise-any {
+    then: func(on-fulfilled: option<borrow<fulfilled-any>>, on-rejected: option<borrow<rejected>>) -> result<promise, error>;
+  }
+  @external-id("Promise")
+  resource promise-array-buffer {
+    then: func(on-fulfilled: option<borrow<fulfilled-array-buffer>>, on-rejected: option<borrow<rejected>>) -> result<promise, error>;
+  }
+  @external-id("Promise")
+  resource promise-optional-response-init {
+    then: func(on-fulfilled: option<borrow<fulfilled-optional-response-init>>, on-rejected: option<borrow<rejected>>) -> result<promise, error>;
+  }
+  @external-id("Promise")
+  resource promise-response {
+    then: func(on-fulfilled: option<borrow<fulfilled-response>>, on-rejected: option<borrow<rejected>>) -> result<promise, error>;
+  }
+  @external-id("Promise")
+  resource promise-response-list {
+    then: func(on-fulfilled: option<borrow<fulfilled-response-list>>, on-rejected: option<borrow<rejected>>) -> result<promise, error>;
+  }
+  @external-id("Promise")
+  resource promise-string {
+    then: func(on-fulfilled: option<borrow<fulfilled-string>>, on-rejected: option<borrow<rejected>>) -> result<promise, error>;
   }
   union js-value-own {
     object(object),
     %string(string),
     %f64(f64),
   }
-  union promise-or-object-or-string-or-f64 {
-    promise(borrow<promise>),
+  union promise-any-or-object-or-string-or-f64 {
+    promise-any(borrow<promise-any>),
     object(borrow<object>),
     %string(string),
     %f64(f64),
   }
-  union promise-or-response {
-    promise(borrow<promise>),
+  union promise-response-or-response {
+    promise-response(borrow<promise-response>),
     response(borrow<response>),
   }
 }
 
 interface scope {
-  use global.{error, promise};
-  /// Returns a promise for class `fulfilled-response`.
-  fetch: func(input: string) -> result<promise, error>;
-}
-
-interface callback {
-  resource callback {
-    promise-callback: static func(rep: u64) -> callback;
-    fulfilled: static func(rep: u64) -> callback;
-    fulfilled-any: static func(rep: u64) -> callback;
-    fulfilled-array-buffer: static func(rep: u64) -> callback;
-    fulfilled-optional-response-init: static func(rep: u64) -> callback;
-    fulfilled-response: static func(rep: u64) -> callback;
-    fulfilled-response-list: static func(rep: u64) -> callback;
-    fulfilled-string: static func(rep: u64) -> callback;
-    rejected: static func(rep: u64) -> callback;
-  }
+  use global.{error, promise-response};
+  fetch: func(input: string) -> result<promise-response, error>;
 }
 
 interface callbacks {
-  use global.{array-buffer, js-value-own, promise, response, response-init};
   resource promise-callback {
     constructor(rep: u64);
-    call: func(p: promise) -> promise;
   }
   resource fulfilled {
     constructor(rep: u64);
-    call: func();
   }
   resource fulfilled-any {
     constructor(rep: u64);
-    call: func(value: option<js-value-own>);
   }
   resource fulfilled-array-buffer {
     constructor(rep: u64);
-    call: func(value: array-buffer);
   }
   resource fulfilled-optional-response-init {
     constructor(rep: u64);
-    call: func(value: option<response-init>);
   }
   resource fulfilled-response {
     constructor(rep: u64);
-    call: func(value: response);
   }
   resource fulfilled-response-list {
     constructor(rep: u64);
-    call: func(value: list<response>);
   }
   resource fulfilled-string {
     constructor(rep: u64);
-    call: func(value: string);
   }
   resource rejected {
     constructor(rep: u64);
-    call: func(reason: option<js-value-own>);
   }
+}
+
+interface cast {
+  use global.{array-buffer, data-view, error, fetch-event, object, response, uint8-array, window};
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  fetch-event-to-object: func(value: borrow<fetch-event>) -> result<object>;
+  response-to-object: func(value: borrow<response>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
 }
 
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
-  import callback;
-  export callbacks: callbacks;
+  import callbacks;
+  import cast;
+  use global.{array-buffer, js-value-own, promise, promise-response, response, response-init};
+  export resource promise-callback {
+    constructor(rep: u64);
+    call: func(p: promise-response) -> promise;
+  }
+  export resource fulfilled {
+    constructor(rep: u64);
+    call: func();
+  }
+  export resource fulfilled-any {
+    constructor(rep: u64);
+    call: func(value: option<js-value-own>);
+  }
+  export resource fulfilled-array-buffer {
+    constructor(rep: u64);
+    call: func(value: array-buffer);
+  }
+  export resource fulfilled-optional-response-init {
+    constructor(rep: u64);
+    call: func(value: option<response-init>);
+  }
+  export resource fulfilled-response {
+    constructor(rep: u64);
+    call: func(value: response);
+  }
+  export resource fulfilled-response-list {
+    constructor(rep: u64);
+    call: func(value: list<response>);
+  }
+  export resource fulfilled-string {
+    constructor(rep: u64);
+    call: func(value: string);
+  }
+  export resource rejected {
+    constructor(rep: u64);
+    call: func(reason: option<js-value-own>);
+  }
 }

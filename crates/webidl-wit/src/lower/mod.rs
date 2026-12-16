@@ -10,9 +10,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
-use callbacks::{CALLBACK, CALLBACKS, Class};
+use callbacks::{CALLBACKS, CallbackItems, Class};
 use overloads::OverloadSet;
-use promises::{PROMISE, PROMISE_IDL, promise_union};
+use promises::{PROMISE, PromiseType, promise_union};
 use unions::{BUFFER_TYPEDEFS, Note, is_union};
 
 use crate::Options;
@@ -25,6 +25,8 @@ use crate::wit::{self, Func, FuncKind};
 /// Prelude definitions for the ECMAScript `object` and `any` types.
 const OBJECT: &str = "Object";
 const JS_VALUE: &str = "JsValue";
+/// The interface imported as `wasm:js/cast`.
+const CAST: &str = "cast";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pos {
@@ -60,10 +62,10 @@ struct Uses {
     dictionaries: BTreeMap<String, Usage>,
     enums: BTreeMap<String, Usage>,
     callbacks: BTreeSet<String>,
-    /// Whether any promise is used.
-    promise: bool,
-    /// Classes for returned promises, by label.
-    promises: BTreeMap<String, Class>,
+    /// Promise resources, by label.
+    promises: BTreeMap<String, PromiseType>,
+    /// The `on-rejected` class, if any promise is used.
+    rejected: Option<Class>,
 }
 
 /// Why a WebIDL type can't be lowered (yet).
@@ -149,7 +151,6 @@ struct Signature {
     params: Vec<(String, wit::Type)>,
     result: wit::Type,
     marks: Vec<(idl::Type, Pos)>,
-    docs: Vec<String>,
 }
 
 /// A lowered function, plus the WebIDL types it uses so we can mark
@@ -174,6 +175,8 @@ struct Lower<'a> {
     union_conflicts: RefCell<BTreeSet<String>>,
     /// Callback classes, by WebIDL callback name.
     classes: BTreeMap<String, Result<Class, Unsupported>>,
+    /// Labels of the promise resources lowered so far.
+    promise_labels: RefCell<BTreeSet<String>>,
 }
 
 pub fn lower(
@@ -205,11 +208,9 @@ pub fn lower(
         unions: RefCell::default(),
         union_conflicts: RefCell::default(),
         classes: BTreeMap::new(),
+        promise_labels: RefCell::default(),
     };
     let mut global_scope = Scope::default();
-    if features.callbacks {
-        global_scope.insert(Item::Plain(CALLBACK));
-    }
     if features.promises {
         global_scope.insert(Item::Plain(PROMISE));
     }
@@ -300,19 +301,6 @@ pub fn lower(
             members: Vec::new(),
             docs,
         };
-        // Cast members go first, so a WebIDL member with the same name is
-        // the one dropped.
-        for f in lower.casts(name, diags) {
-            if global_scope.insert(member_item(&label.label, &f)) {
-                resource.members.push(f);
-            } else {
-                diags.error(
-                    "name-conflict",
-                    name,
-                    format!("cast member `{}` conflicts with another name", f.name),
-                );
-            }
-        }
         for l in &lowered {
             if global_scope.insert(member_item(&label.label, &l.func)) {
                 lower.keep(&mut uses, l, diags);
@@ -352,6 +340,25 @@ pub fn lower(
         .types
         .extend(resources.into_values().map(wit::TypeDef::Resource));
 
+    let mut cast = wit::Interface {
+        name: CAST.into(),
+        ..Default::default()
+    };
+    let mut cast_names = Scope::default();
+    for name in lower.resources.keys() {
+        for f in lower.casts(name) {
+            if cast_names.insert(plain_item(&f)) {
+                cast.funcs.push(f);
+            } else {
+                diags.error(
+                    "name-conflict",
+                    name,
+                    format!("cast `{}` conflicts with another name", f.name),
+                );
+            }
+        }
+    }
+
     let mut namespaces = Vec::new();
     for (name, namespace) in &defs.namespaces {
         if !lower.exposed(&namespace.ext) {
@@ -382,22 +389,47 @@ pub fn lower(
     uses.propagate(&lower);
     lower.dictionaries(&uses, &mut global_interface, &mut global_scope, diags);
     lower.enums(&uses, &mut global_interface, &mut global_scope, diags);
-    if uses.promise {
+    for p in uses.promises.values() {
+        // `promise` is reserved up front.
+        if p.label != PROMISE && !global_scope.insert(Item::Plain(&p.label)) {
+            diags.error(
+                "name-conflict",
+                &p.label,
+                format!("promise resource `{}` conflicts with another name", p.label),
+            );
+            continue;
+        }
         global_interface
             .types
-            .push(wit::TypeDef::Resource(lower.promise_resource()));
+            .push(wit::TypeDef::Resource(lower.promise_resource(p)));
     }
-    let callbacks = lower.callback_interfaces(&uses, diags);
+    let callbacks = lower.callback_items(&uses, &mut global_scope, diags);
+    // The guest's classes, as an interface so `use_types` can process them.
+    let mut exports_block = wit::Interface::default();
+    let mut exports_names = Scope::default();
+    let mut class_labels = BTreeSet::new();
+    let mut callbacks_import = None;
+    if let Some(CallbackItems {
+        import,
+        exports,
+        labels,
+    }) = callbacks
+    {
+        for r in &exports {
+            exports_names.insert(Item::Plain(&r.name));
+        }
+        exports_block.types = exports.into_iter().map(wit::TypeDef::Resource).collect();
+        class_labels = labels;
+        callbacks_import = Some(import);
+    }
 
     // Unions are registered while lowering, including for members that were
     // later dropped, so only emit the referenced ones.
     let mut referenced = BTreeSet::new();
     let namespace_interfaces = namespaces.iter().map(|(_, i, _)| i);
-    let export = callbacks.iter().map(|(_, export, _)| export);
-    for i in [&global_interface, &scope]
+    for i in [&global_interface, &scope, &exports_block]
         .into_iter()
         .chain(namespace_interfaces)
-        .chain(export)
     {
         interface_refs(i, &mut referenced);
     }
@@ -426,10 +458,15 @@ pub fn lower(
 
     let mut global_refs = BTreeSet::new();
     interface_refs(&global_interface, &mut global_refs);
-    if global_refs.contains(CALLBACK) {
+    let global_classes: Vec<_> = global_refs
+        .into_iter()
+        .filter(|n| class_labels.contains(n))
+        .map(|n| (n, None))
+        .collect();
+    if !global_classes.is_empty() {
         global_interface.uses.push(wit::Use {
-            interface: CALLBACK.into(),
-            names: vec![(CALLBACK.into(), None)],
+            interface: CALLBACKS.into(),
+            names: global_classes,
         });
     }
 
@@ -445,11 +482,10 @@ pub fn lower(
             interface: "scope".into(),
         },
     ];
-    let mut exports = Vec::new();
-    use_types(&mut scope, &mut scope_names);
+    use_types(&mut scope, &mut scope_names, &class_labels);
     let mut interfaces = vec![global_interface, scope];
     for (name, mut interface, mut names) in namespaces {
-        use_types(&mut interface, &mut names);
+        use_types(&mut interface, &mut names, &class_labels);
         imports.push(wit::WorldItem {
             name: Some(interface.name.clone()),
             external_id: Some(format!("wasm:js/global/{name}")),
@@ -457,20 +493,34 @@ pub fn lower(
         });
         interfaces.push(interface);
     }
-    if let Some((import, mut export, mut names)) = callbacks {
-        use_types(&mut export, &mut names);
+    if let Some(import) = callbacks_import {
         imports.push(wit::WorldItem {
             name: None,
             external_id: None,
-            interface: CALLBACK.into(),
-        });
-        exports.push(wit::WorldItem {
-            name: Some(CALLBACKS.into()),
-            external_id: None,
             interface: CALLBACKS.into(),
         });
-        interfaces.extend([import, export]);
+        interfaces.push(import);
     }
+    if !cast.funcs.is_empty() {
+        use_types(&mut cast, &mut cast_names, &class_labels);
+        imports.push(wit::WorldItem {
+            name: None,
+            external_id: None,
+            interface: CAST.into(),
+        });
+        interfaces.push(cast);
+    }
+    // `call` signatures name the imported classes, which the exported
+    // classes shadow, so those get aliased.
+    use_types(&mut exports_block, &mut exports_names, &class_labels);
+    let export_resources = exports_block
+        .types
+        .into_iter()
+        .map(|t| match t {
+            wit::TypeDef::Resource(r) => r,
+            _ => unreachable!("the exports block only has resources"),
+        })
+        .collect();
 
     Some(wit::Package {
         name: "wasm:js".into(),
@@ -478,23 +528,27 @@ pub fn lower(
         world: wit::World {
             name: names::unobservable(global),
             imports,
-            exports,
+            uses: exports_block.uses,
+            export_resources,
         },
     })
 }
 
-/// Adds a `use` for every type `interface` references, from `callback` for
-/// the callback resource and `global` otherwise. Types whose names conflict
-/// with the interface's own names are aliased.
-fn use_types(interface: &mut wit::Interface, scope: &mut Scope) {
+/// Adds a `use` for every type `interface` references, from `callbacks` for
+/// the callback classes in `class_labels` and `global` otherwise. Types whose
+/// names conflict with the interface's own names are aliased.
+fn use_types(interface: &mut wit::Interface, scope: &mut Scope, class_labels: &BTreeSet<String>) {
     let mut referenced = BTreeSet::new();
     interface_refs(interface, &mut referenced);
     let mut renames = HashMap::new();
     let mut uses: BTreeMap<&str, Vec<(String, Option<String>)>> = BTreeMap::new();
     for name in referenced {
-        let names = uses
-            .entry(if name == CALLBACK { CALLBACK } else { "global" })
-            .or_default();
+        let source = if class_labels.contains(&name) {
+            CALLBACKS
+        } else {
+            "global"
+        };
+        let names = uses.entry(source).or_default();
         if scope.insert(Item::Plain(&name)) {
             names.push((name, None));
             continue;
@@ -691,24 +745,35 @@ impl Uses {
             T::Named(n) if lower.classes.get(n).is_some_and(Result::is_ok) => {
                 self.callbacks.insert(n.clone())
             }
-            T::Promise(t) => {
-                let changed = !std::mem::replace(&mut self.promise, true);
-                match pos {
-                    Pos::Param => self.mark(lower, &promise_union(t), pos) | changed,
-                    Pos::Result => [lower.fulfilled(t), lower.rejected()]
-                        .into_iter()
-                        .flatten()
-                        .fold(changed, |changed, class| {
-                            self.promises.insert(class.label.clone(), class).is_none() | changed
-                        }),
-                }
-            }
+            T::Promise(t) => match pos {
+                Pos::Param => self.mark(lower, &promise_union(t), pos),
+                Pos::Result => self.mark_promise(lower, t),
+            },
+            T::PromiseHandle(t) => self.mark_promise(lower, t),
             T::Named(n) => match lower.defs.typedefs.get(n) {
                 Some(t) => self.mark(lower, t, pos),
                 None => false,
             },
             _ => false,
         }
+    }
+
+    /// Records the promise resource for `Promise<t>`, plus `promise` (which
+    /// `then` returns) and the `rejected` class.
+    fn mark_promise(&mut self, lower: &Lower<'_>, t: &idl::Type) -> bool {
+        let mut changed = false;
+        for t in [t, &idl::Type::Undefined] {
+            if let Ok(p) = lower.promise_type(t) {
+                changed |= self.promises.insert(p.label.clone(), p).is_none();
+            }
+        }
+        if self.rejected.is_none()
+            && let Ok(class) = lower.rejected()
+        {
+            self.rejected = Some(class);
+            changed = true;
+        }
+        changed
     }
 
     /// Marks everything reachable through dictionary fields and class
@@ -730,7 +795,8 @@ impl Uses {
                 .iter()
                 .filter_map(|name| lower.classes[name].as_ref().ok());
             let marks: Vec<_> = callbacks
-                .chain(self.promises.values())
+                .chain(self.promises.values().map(|p| &p.fulfilled))
+                .chain(&self.rejected)
                 .flat_map(|c| c.marks.clone())
                 .collect();
             for (t, pos) in marks {
@@ -936,6 +1002,7 @@ impl Lower<'_> {
                 Box::new(self.ty_in(v, pos, stack)?),
             ),
             T::Promise(t) => self.promise(t, pos, stack)?,
+            T::PromiseHandle(t) => self.promise_handle(t, pos)?,
             T::Union(_) => self.union(t, None, pos, stack)?.ty,
             T::Nullable(t) => option(self.ty_in(t, pos, stack)?),
             T::Named(n) => self.named(n, pos, stack)?,
@@ -975,7 +1042,6 @@ impl Lower<'_> {
             "Float16Array" => return scalar(wit::Type::F32),
             "SharedArrayBuffer" => return Err(Unsupported::SharedArrayBuffer),
             "WindowProxy" => return self.named("Window", pos, stack),
-            PROMISE_IDL => return Ok(self.promise_handle(pos)),
             _ => {}
         }
         if let Some(r) = self.resources.get(name) {
@@ -1102,18 +1168,14 @@ impl Lower<'_> {
         }
         let mut params = Vec::new();
         let mut marks = Vec::new();
-        let mut docs = Vec::new();
         for a in &args[..end] {
-            let param = self.arg(item, a, diags)?;
-            docs.extend(self.class_doc(&format!("`{}` expects", param.0), &a.ty, Pos::Param));
-            params.push(param);
+            params.push(self.arg(item, a, diags)?);
             marks.push((a.ty.clone(), Pos::Param));
         }
         let ok = match ret {
             idl::Type::Undefined => None,
             t => {
                 marks.push((t.clone(), Pos::Result));
-                docs.extend(self.class_doc("Returns", t, Pos::Result));
                 Some(Box::new(self.ty(t, Pos::Result)?))
             }
         };
@@ -1121,7 +1183,6 @@ impl Lower<'_> {
             params,
             result: wit::Type::Result(ok, self.error_type()),
             marks,
-            docs,
         })
     }
 
@@ -1201,10 +1262,7 @@ impl Lower<'_> {
                             },
                             params: Vec::new(),
                             result: Some(t.clone()),
-                            docs: self
-                                .class_doc("Returns", ty, Pos::Result)
-                                .into_iter()
-                                .collect(),
+                            docs: Vec::new(),
                         },
                         marks: vec![(ty.clone(), Pos::Result)],
                     });
@@ -1225,10 +1283,7 @@ impl Lower<'_> {
                                     },
                                     params: vec![("value".into(), t)],
                                     result: Some(wit::Type::Result(None, self.error_type())),
-                                    docs: self
-                                        .class_doc("`value` expects", ty, Pos::Param)
-                                        .into_iter()
-                                        .collect(),
+                                    docs: Vec::new(),
                                 },
                                 marks: vec![(ty.clone(), Pos::Param), (ty.clone(), Pos::Result)],
                             }),
@@ -1302,7 +1357,6 @@ impl Lower<'_> {
                 Pos::Param
             };
             let mut fields = Vec::new();
-            let mut docs = Vec::new();
             for member in self.flatten(name) {
                 let item = format!("{name}.{}", member.name);
                 let Some(field) = names::exact(&member.name, Case::Camel) else {
@@ -1354,7 +1408,6 @@ impl Lower<'_> {
                 if usage.result {
                     self.report_any(&item, &member.ty, diags);
                 }
-                docs.extend(self.class_doc(&format!("`{field}` expects"), &member.ty, pos));
                 fields.push((field, if member.required { t } else { option(t) }));
             }
             if fields.is_empty() {
@@ -1364,7 +1417,7 @@ impl Lower<'_> {
             interface.types.push(wit::TypeDef::Record {
                 name: label,
                 fields,
-                docs,
+                docs: Vec::new(),
             });
         }
     }

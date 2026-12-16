@@ -27,22 +27,7 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
-  resource object {
-    @overload(abort-signal)
-    cast-from: static func(value: borrow<abort-signal>) -> option<object>;
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(dictionaries)
-    cast-from: static func(value: borrow<dictionaries>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
+  resource object;
   resource uint8-array {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
     buffer: get() -> array-buffer;
@@ -70,8 +55,20 @@ interface global {
 interface scope {
 }
 
+interface cast {
+  use global.{abort-signal, array-buffer, data-view, dictionaries, error, object, uint8-array, window};
+  abort-signal-to-object: func(value: borrow<abort-signal>) -> result<object>;
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  dictionaries-to-object: func(value: borrow<dictionaries>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
+}
+
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
+  import cast;
 }

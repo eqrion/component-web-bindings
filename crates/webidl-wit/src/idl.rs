@@ -32,6 +32,9 @@ pub enum Type {
     AsyncSequence(Box<Type>),
     Record(Box<Type>, Box<Type>),
     Promise(Box<Type>),
+    /// The promise resource for `Promise<T>`, as a case of the union a
+    /// promise param lowers through. Never parsed.
+    PromiseHandle(Box<Type>),
     Union(Vec<Type>),
     Nullable(Box<Type>),
 }

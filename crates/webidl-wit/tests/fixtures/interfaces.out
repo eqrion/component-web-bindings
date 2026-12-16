@@ -22,11 +22,9 @@ interface global {
     message: get() -> string;
   }
   resource event-target {
-    cast: func() -> event-target-cast;
     constructor() -> result<event-target, error>;
   }
   resource node: event-target {
-    cast-from: static func(value: borrow<event-target>) -> option<node>;
     parent-node: get() -> option<node>;
     link: get() -> option<node>;
     link: set(value: option<node>) -> result<_, error>;
@@ -41,24 +39,7 @@ interface global {
     exposed-partial: get() -> string;
     child-element-count: get() -> u32;
   }
-  resource object {
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(event-target)
-    cast-from: static func(value: borrow<event-target>) -> option<object>;
-    @overload(URL)
-    cast-from: static func(value: borrow<URL>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(uses-worker-only)
-    cast-from: static func(value: borrow<uses-worker-only>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
+  resource object;
   resource URL {
     href: get() -> string;
     href: set(value: string) -> result<_, error>;
@@ -72,17 +53,27 @@ interface global {
   }
   resource uses-worker-only;
   resource window;
-  union event-target-cast {
-    node(node),
-    event-target(event-target),
-  }
 }
 
 interface scope {
+}
+
+interface cast {
+  use global.{URL, array-buffer, data-view, error, event-target, node, object, uint8-array, uses-worker-only, window};
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  event-target-to-object: func(value: borrow<event-target>) -> result<object>;
+  event-target-to-node: func(value: borrow<event-target>) -> result<node>;
+  URL-to-object: func(value: borrow<URL>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  uses-worker-only-to-object: func(value: borrow<uses-worker-only>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
 }
 
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
+  import cast;
 }

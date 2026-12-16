@@ -18,20 +18,7 @@ interface global {
     name: get() -> string;
     message: get() -> string;
   }
-  resource object {
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(unsupported)
-    cast-from: static func(value: borrow<unsupported>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
+  resource object;
   resource uint8-array {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
     buffer: get() -> array-buffer;
@@ -45,8 +32,19 @@ interface global {
 interface scope {
 }
 
+interface cast {
+  use global.{array-buffer, data-view, error, object, uint8-array, unsupported, window};
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  unsupported-to-object: func(value: borrow<unsupported>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
+}
+
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
+  import cast;
 }

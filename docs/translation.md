@@ -4,13 +4,13 @@ Status: sketch.
 
 The output targets the component JS-API (`design/mvp/JS-Reference.md`), plus these assumed extensions:
 
-- `union` (component-model #724)
+- `union` (💍 in `Text.md`, component-model #766)
 - `[overload]` names (#742)
-- `wasm:js/callback` builtin (#743)
+- the `wasm:js/callbacks` convention (`Web-Preview-Conventions.md`, #779)
+- the `wasm:js/cast` convention (`Web-Preview-Conventions.md`, #781)
 - `get`/`set` function sugar (📡 in `WIT.md`)
 - `@external-id` on interface items and resource members (🏷️ in `WIT.md`), carried into the instance type so `JSName` sees it
 - resource subtyping (unposted)
-- JS-API special-cased `cast`/`cast-from`/`upcast` resource members (proposed below)
 
 The goal: when the JS-API binds the generated WIT against the real web platform, every import calls the right WebIDL member, with the right `this`, on JS values WebIDL accepts. Correctness is defined by the JS-API conversion rules, so every rule below is justified by what `ToJSValue`/`ToComponentValue` and `read the imports` actually do. Anything lossy or unsupported produces a diagnostic. Nothing is silently wrong.
 
@@ -31,22 +31,19 @@ dictionary AddEventListenerOptions : EventListenerOptions {
 package wasm:js;
 
 interface global {
-  use callback.{callback};
+  use callbacks.{event-listener};
 
   resource event-target {
     constructor() -> result<event-target, error>;
-    cast: func() -> union<element, node, event-target /* ... */>;
-    add-event-listener: func(%type: string, callback: option<borrow<callback>>,
+    add-event-listener: func(%type: string, callback: option<borrow<event-listener>>,
         options: option<add-event-listener-options-or-boolean>) -> result<_, error>;
   }
   resource node: event-target {              // subtyping syntax is a placeholder
-    cast-from: static func(value: borrow<event-target>) -> option<node>;
     text-content: get() -> option<string>;
     text-content: set(value: option<string>) -> result<_, error>;
     append-child: func(node: borrow<node>) -> result<node, error>;
   }
   resource element: node {
-    cast-from: static func(value: borrow<event-target>) -> option<element>;
     id: get() -> string;
     id: set(value: string) -> result<_, error>;
     query-selector: func(selectors: string) -> result<option<element>, error>;
@@ -65,10 +62,10 @@ interface global {
 
 interface scope {
   use global.{document as document-type, error};
-  use callback.{callback};
+  use callbacks.{frame-request-callback};
   document: get() -> document-type;
   btoa: func(data: string) -> result<string, error>;
-  request-animation-frame: func(callback: borrow<callback>) -> result<u32, error>;
+  request-animation-frame: func(callback: borrow<frame-request-callback>) -> result<u32, error>;
 }
 
 interface console {
@@ -76,24 +73,26 @@ interface console {
   @overload(n1) log: func(data1: option<js-value>);   // unrolled variadic, see variadics
 }
 
-interface callback {
-  resource callback {
-    event-listener: static func(rep: u64) -> callback;
-  }
+interface callbacks {
+  resource event-listener { constructor(rep: u64); }
+  resource frame-request-callback { constructor(rep: u64); }
+}
+
+interface cast {
+  use global.{event-target, node, element /* ... */};
+  event-target-to-node: func(value: borrow<event-target>) -> result<node>;
+  event-target-to-element: func(value: borrow<event-target>) -> result<element>;
 }
 
 world window {
   import global;
   @external-id("wasm:js/global") import scope: scope;
   @external-id("wasm:js/global/console") import console: console;
-  import callback;
-  export callbacks: callbacks;
-}
-
-interface callbacks {
+  import callbacks;
+  import cast;
   use global.{event};
-  resource event-listener { constructor(rep: u64); call: func(event: event); }
-  resource frame-request-callback { constructor(rep: u64); call: func(time: f64); }
+  export resource event-listener { constructor(rep: u64); call: func(event: event); }      // placeholder syntax
+  export resource frame-request-callback { constructor(rep: u64); call: func(time: f64); }
 }
 ```
 
@@ -102,7 +101,7 @@ interface callbacks {
 1. Parse all WebIDL fragments (plus a hand-written prelude for ECMAScript builtins, see [Prelude](#prelude)).
 2. Resolve: merge partials and mixins, resolve typedefs, flatten unions, then filter by `[Exposed]` for the target global.
 3. Lower to a WIT model using the rules below.
-4. Validate the model: JS-API name round-trip, strong uniqueness, and #724/#742 distinguishability.
+4. Validate the model: JS-API name round-trip, strong uniqueness, and #766/#742 distinguishability.
 5. Print WIT.
 
 ## Output layout
@@ -114,8 +113,9 @@ There is one `wasm:js` package per target global (Window, DedicatedWorkerGlobalS
 | `global` | `wasm:js/global` | All types: resources with their members, records, enums, unions |
 | `scope` | `scope` + `@external-id("wasm:js/global")` | Members of the `[Global]` interface and its mixins |
 | `<ns>` | `<ns>` + `@external-id("wasm:js/global/<NS>")` | One per WebIDL namespace |
-| `callback` | `wasm:js/callback` | Revised #743 builtin |
-| `callbacks` | `callbacks` (export) | The guest's callback classes |
+| `callbacks` | `wasm:js/callbacks` | One resource per callback class (#779) |
+| `cast` | `wasm:js/cast` | Cast functions (#781) |
+| (world) | top-level exports | The guest's callback classes, in placeholder syntax |
 
 Why split `global` and `scope`: strong uniqueness is case-insensitive, so `[get]document` collides with resource `document`. Window has many of these pairs (`navigator`, `location`, `history`, `screen`, ...). Both instances still read from `globalThis`, because `JSName` returns the `external-id` and that resolves as a builtin.
 
@@ -130,10 +130,10 @@ This layout assumes wit-component prunes unused instance exports, so a component
 Each extension the output relies on can be turned off with `--features`. With `--features none` the output is valid WIT today, which keeps it checkable with wit-parser and wasmparser. `get`/`set` and `@external-id` count as base. When a proposal lands, its gate is turned on alone to see what it adds.
 
 Each gate has a fallback:
-- `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no implicit upcasts, so an `element` can't be passed where a `borrow<node>` is expected. With `casts`, resources get an explicit `upcast` (see [casts](#casts-cast-cast-from-and-upcast)).
+- `subtyping`: ancestors' members (except constructors) are copied into each resource. JS still finds them through the prototype chain, and statics through the constructor's. A redeclared property shadows the whole inherited property, accessor pairs included. There are no implicit upcasts, so an `element` can't be passed where a `borrow<node>` is expected. With `casts`, `wasm:js/cast` gets explicit upcasts (see [casts](#casts-wasmjscast)).
 - `unions`: unions that collapse to a single case are still emitted as that type. Others drop the member.
 - `overloads`: each overload gets a distinct label with the suffix appended (`draw-image-dx-dy`) and the same `@external-id("drawImage")`, which works with today's JS-API. Constructors can't be renamed, so only the first constructor is kept.
-- Extensions without a faithful fallback drop the members that need them, with a diagnostic. `callbacks` is one: its output is valid WIT today, but it needs the #743 builtin at runtime. `promises` is another, and it needs `callbacks` and `unions`.
+- Extensions without a faithful fallback drop the members that need them, with a diagnostic. `callbacks` is one: its top-level exports need placeholder syntax, so its output isn't valid WIT. `promises` is another, and it needs `callbacks` and `unions`. `casts` has no fallback either. Without it, there are no casts.
 
 ## Names
 
@@ -189,8 +189,8 @@ Other naming rules:
 | dictionary | `record` | |
 | enum | `enum` or `string` | |
 | typedef | `type` alias | kept for docs |
-| union | `union` (#724) | |
-| callback, callback interface | `callback` from `wasm:js/callback` | |
+| union | `union` (#766) | |
+| callback, callback interface | its class from `wasm:js/callbacks` | |
 | `BufferSource` `ArrayBufferView` `AllowSharedBufferSource` | `list<u8>` | params only, see buffers |
 | `Int8Array` ... `Float64Array`, `BigInt64Array` | `list<s8>` ... `list<f64>`, `list<s64>` | matches the JS-API's scalar typed array class |
 | `Uint8ClampedArray`, `Float16Array` | `list<u8>`, `list<f32>` | results only, see buffers |
@@ -236,14 +236,16 @@ If any value of an enum is invalid, the whole enum becomes `type e = string`, wi
 
 An enum reachable from a result also becomes `string`. Specs add enum values over time, and a value the WIT doesn't list would make `ToComponentValue` throw, which traps a getter. Real `enum`s are only emitted for param-only enums.
 
-### Unions (#724)
+### Unions (#766)
 
 - Flatten the members, map each one, and dedupe identical WIT types. For example, `BufferSource` collapses to `list<u8>`. If only one type is left, emit no union.
-- Nullable members and `undefined` are hoisted out: `option<union>`.
+- Nullable members and `undefined` are hoisted out: `option<union>`. #766 doesn't allow `option`, `result` or `union` cases, so any other case that lowers to one is treated like a case that can't be lowered.
 - Name: the typedef name if there is one, else `a-or-b-or-c`. Resource cases are `borrow` in params and `own` in results, so the `own` form of such a union gets an `-own` suffix (`request-info` and `request-info-own`).
 - Case labels come from the case's WIT type: the resource, record or enum label, the primitive's WIT name (`s32`, `f64`, `string`), and `x-list` for lists. Distinct cases have distinct WIT types, so labels never collide. Two different unions that end up with the same name are an error.
-- Distinguishability follows the #724 kinds. WebIDL's rules are finer (for example, `boolean` and numbers are distinguishable in WebIDL).
-- Cases stay in WebIDL order. For imported resources, the first matching case wins (per the #724 discussion).
+- Distinguishability follows the #766 kinds: two cases conflict if their kind sets overlap. WebIDL's rules are finer (for example, `boolean` and numbers are distinguishable in WebIDL).
+  - A WIT `enum` is both numeric and string. Param enums might be emitted as a real `enum`, so they always count as both, and `(Mode or long)` drops `long`. Result enums are always `string`, so they count as string only.
+  - Each callback class and each resource is its own kind. All promise resources share one kind, since they have the same brand.
+- Cases stay in WebIDL order. For imported resources, the first matching case wins (per #766).
 - Params: a case that can't be lowered, or that conflicts with an earlier case, is dropped with a diagnostic. The guest just can't pass it.
 - Results: the host may return any case, and a value that fails to convert traps. So an unlowerable case drops the whole member. A conflicting case is only allowed when its values always convert to the earlier case: any string (result enums are `string`), or numbers into `bool` or a non-BigInt number. That is emitted with a lossy warning. `HTMLElement.hidden: (boolean or unrestricted double or DOMString)?` keeps `bool` and `string`.
 
@@ -318,7 +320,7 @@ The JS-API traps and locks down the component when an import throws and its retu
   - `Element.setAttribute` doesn't: it throws `InvalidCharacterError`.
 - `error` is the prelude resource for global `Error`. Its `instanceof` brand check catches `TypeError`, `RangeError` and `DOMException`, since `DOMException.prototype` inherits from `Error.prototype`. A non-Error throw, like a string thrown by a polyfill, still traps.
 - `Error.prototype.name` and an error's own `message` are data properties, so `find an accessor` can't bind `error.name`/`error.message` and calling them traps. We emit them anyway and rely on the JS-API adding a data-property fallback (gap).
-- `DOM-exception` is declared as a subtype of `error`, so guests can inspect it with `DOM-exception.cast-from`.
+- `DOM-exception` is declared as a subtype of `error`, so guests can inspect it with `error-to-DOM-exception`.
 
 ## Overloads (#742)
 
@@ -328,7 +330,7 @@ The JS-API traps and locks down the component when an import throws and its retu
   - `fill` gives `fill-rule` and `path-fill-rule`.
   - `drawImage` gives `dx-dy`, `dx-dy-dw-dh` and `sx-sy-sw-sh-dx-dy-dw-dh`.
   - If the names don't tell the overloads apart (`f(long a)` and `f(DOMString a)`), the suffix is the param types instead: `s32` and `string`.
-- Validation per #742: each pair of overloads needs a different arity or a distinguishable param, using the #724 kinds. On a conflict, the later overload is dropped with a diagnostic.
+- Validation per #742: each pair of overloads needs a different arity or a distinguishable param, using the #766 kinds. On a conflict, the later overload is dropped with a diagnostic.
 - An overload that can't be lowered is dropped on its own. If only one overload is left, it's emitted as a plain function with no suffix.
 - Optional params inside overloads stay `option<T>`. WebIDL overload resolution with trailing `undefined` arguments picks the entries with optional params. This holds for the overload sets I checked, but the validation pass should confirm it per set.
 
@@ -338,45 +340,46 @@ The JS-API traps and locks down the component when an import throws and its retu
 - Instead, `T... args` is unrolled into an overload set with 0 to N extra args (N defaults to 4 and is configurable with `--max-variadic`), using suffixes `n0` to `nN`. The unrolled params are named `args1` to `argsN`. It combines with existing overloads: `f(long a)` plus `f(DOMString b, long... rest)` gives suffixes `a`, `b-n0`, ..., `b-n4`.
 - A spread rule in the JS-API would be better (gap).
 
-## Callbacks (revised #743)
+## Callbacks (#779)
 
-A guest exports one class per WebIDL callback function or callback interface, named after it. The guest is expected to use a type-erased closure type internally.
+This follows the `wasm:js/callbacks` convention in `Web-Preview-Conventions.md`. Each WebIDL callback function or callback interface gets a class named after it. A class has two halves: a resource the guest imports from `wasm:js/callbacks`, and a resource with the same name that the guest exports. The guest is expected to use a type-erased closure type internally.
 
-The guest constructs an imported callback resource by calling a static method with the same component name as the exported function.
-
-On the import side:
+On the import side (`import callbacks;`):
 ```wit
-interface callback {
-  resource callback {
-    event-listener: static func(rep: u64) -> callback;
+interface callbacks {
+  resource event-listener {
+    constructor(rep: u64);
   }
 }
 ```
 
-On the export side (`export callbacks: callbacks;`):
+On the export side, at the top level of the component:
 ```wit
-interface callbacks {
-  resource event-listener {
+world window {
+  use global.{event};
+  export resource event-listener {
     constructor(rep: u64);
     call: func(event: event);
   }
 }
 ```
 
-- `callback` calls the class constructor with `rep` and wraps the resulting guest resource object in a JS function. Calling that function invokes `call`, converting its arguments and result per `call`'s signature.
-- Lifetime: the JS function owns the guest object, so the guest destructor runs through the guest resource FinalizationRegistry when the function is collected. Dropping the guest's `own<callback>` only drops the host handle. Cycles through guest state aren't collectible.
+- WIT can't export a bare resource from a world, so `export resource` is placeholder syntax. #779 needs the component to export the resource, `[constructor]event-listener` and `[method]event-listener.call` at the top level, so an exported interface wouldn't work. With `callbacks` on, the output isn't valid WIT.
+- `[constructor]event-listener` on the host calls the guest's exported constructor with `rep`, and wraps the resulting guest resource object in a JS function. Calling that function invokes `call`, converting its arguments and result per `call`'s signature.
+- Lifetime: the JS function owns the guest object, so the guest destructor runs through the guest resource FinalizationRegistry when the function is collected. Dropping the guest's handle to the imported resource only drops the host handle. Cycles through guest state aren't collectible.
 - Passing a `u64` rep instead of `own<r>` avoids the rule that an import can't mention an exported resource type. `u64` fits a pointer on memory64.
-- Every WebIDL callback type in a signature becomes `borrow<callback>` or `own<callback>`, so callbacks are untyped on the import side.
+- Every WebIDL callback type in a signature becomes `borrow` or `own` of its imported class, so callbacks are typed on the import side. Bindings can expose typed APIs like `add_event_listener(type, impl FnMut(Event))`.
+- #779 doesn't check that the exported `call` has the signature the import expects. The generator emits exactly the signature the WebIDL implies. A mismatch isn't a trap: the JS function throws a `TypeError` at call time, when argument conversion fails.
 - Single-operation callback interfaces (`EventListener`, `NodeFilter`) map the same way, since JS accepts a plain function for them.
 - Unsupported, so members that use them are dropped: callback interfaces with more than one operation, `callback constructor`, and variadic callback arguments (`Function`). A class whose signature can't be lowered (for example `EventHandlerNonNull`, which returns `any`) also drops its users.
 - `call` params and its result are lowered like results: the host converts JS arguments, so the guest gets `own` handles, and enums are `string`. Exported functions can't return `borrow` either.
+- A `call` param of callback type refers to the imported class. The exported class has the same name, so the world `use` aliases the import (`use callbacks.{event-listener as event-listener-type};`).
+- Class labels share a scope with `global`'s types, since `global` uses them. A conflict is an error.
 - Identity holds for `removeEventListener`: the host resource value keeps the same JS function.
-- The generator emits one exported class per WebIDL callback type that a kept member reaches, including through dictionary fields and other classes' signatures. Classes aren't merged by lowered signature, so class names stay stable across profiles. See [closure types](#closure-types).
-- The generator records the expected class in a doc comment on each function or record with a `callback` (`` /// `callback` expects class `event-listener`. ``, `` /// Returns class `node-filter`. ``), so bindings can expose typed APIs like `add_event_listener(type, impl FnMut(Event))`. A JSON sidecar should replace this. Passing a class with the wrong signature isn't a trap: the JS function throws a `TypeError` at call time, when argument conversion fails.
+- The generator emits one class per WebIDL callback type that a kept member reaches, including through dictionary fields and other classes' signatures. Classes aren't merged by lowered signature, so class names stay stable across profiles. See [closure types](#closure-types).
 - Events can be dispatched synchronously (`click()`, `dispatchEvent`), so `call` can reenter the guest during an import call. The JS-API allows this, but bindings must not hold borrows across import calls (e.g. a `RefCell` in Rust).
-- To specify:
-  - The `callback` brand check (`IsCallable`), so getters like `onclick` can return functions.
-  - Behavior during the start function, before guest resource classes exist. Probably an error.
+- Callback constructors throw until the guest's exports exist, so a core start function can't create callbacks. #779 runs `wasm:js/init` after instantiation for this.
+- To specify: the brand check for imported classes (`IsCallable`?), so getters like `onclick` can return functions.
 
 ### Closure types
 
@@ -398,53 +401,42 @@ Cost per call:
 Cost per creation:
 - One allocation for the closure state (zero for captureless closures).
 - One allocation for the `rep` box or slab entry. Bindings could merge this with the exported resource's own rep allocation.
-- The `callback` import call, which reenters the guest to run the exported constructor.
+- The imported constructor call, which reenters the guest to run the exported constructor.
 - A JS function plus a FinalizationRegistry registration.
 
 Two downsides:
 - Destruction is GC-driven, so closure state lives until the JS function is collected, even after `removeEventListener`.
 - Creation makes a nested round trip into the guest. To avoid it, the guest could run `resource.new` itself and pass the handle index, with the builtin taking the handle out of the caller's table. That's faster, but it reaches into the guest's handle table. Probably not worth it unless creation shows up in profiles.
 
-## Casts: `cast`, `cast-from` and `upcast`
+## Casts: `wasm:js/cast`
 
-Upcasts are free with subtyping. Downcasts need a runtime check, and the JS-API already has one: the brand check. Putting casts on the resources themselves (instead of a separate namespace) gives more ergonomic bindings, so the JS-API special-cases these member names. They're emitted with the `casts` feature, and without it there are no downcasts.
+This follows the `wasm:js/cast` convention in `Web-Preview-Conventions.md` (#781). The host synthesizes any `wasm:js/cast` import shaped `func(borrow<A>) -> B` or `func(borrow<A>) -> result<B>`, where `A` and `B` are host resource types. It passes the JS value through `ToComponentValue` for `B`, so the brand check does the cast. A plain `B` result traps on a bad cast, and `result<B>` never traps. Names are free, and the generator uses `<from>-to-<to>`. These are emitted with the `casts` feature, and without it there are no casts.
 
 ```wit
-resource event-target {
-  cast: func() -> event-target-cast;
+interface cast {
+  event-target-to-node: func(value: borrow<event-target>) -> result<node>;
+  event-target-to-element: func(value: borrow<event-target>) -> result<element>;
+  event-target-to-object: func(value: borrow<event-target>) -> result<object>;
 }
-resource node: event-target {
-  cast-from: static func(value: borrow<event-target>) -> option<node>;
-}
-union event-target-cast { HTML-element(HTML-element), element(element), text(text), node(node), event-target(event-target) }
 ```
 
-- `[static]r.cast-from` is a point-to-point downcast. The generator emits it on every resource that has a parent, and the param is the hierarchy root. Behavior: take `v` = `rep.[[JSValue]]`. If `brand check(v, R.[[ConstructorObject]])` passes, return `some` of a new host resource value of type `R` holding `v`. Otherwise return `none`. It never throws.
-- `[method]r.cast` returns the most specific subtype, which is what dynamic languages need to pick a wrapper class. It's emitted on hierarchy roots that have subtypes, since subtypes reach it through upcasts.
-  - The result is the union `<root>-cast` of the root and all its transitive subtypes, with the most-derived types first (ties in name order). WebIDL has single inheritance, so the types that match form a chain, and the first match is the most specific.
-  - The root itself is the last case, so a plain `new EventTarget()` still matches.
-  - It needs `unions`. Without them, `cast` is dropped with a diagnostic.
-- `read a scope of imports` implements these names with brand checks if looking them up on the constructor (or prototype) yields nothing. A WebIDL member with the same name as an emitted cast member is dropped with a `name-conflict` diagnostic. `MLGraphBuilder.cast` is fine, since `ML-graph-builder` has no subtypes and gets no `cast`.
-- These names and placements avoid strong-uniqueness conflicts, so the JS-API can match them exactly.
-- `cast`'s union has subtype-related resource cases, which #724 as proposed treats as indistinguishable. We'll relax union validation to allow them, with case order deciding.
-- The union is big: `event-target-cast` has 343 cases on Window. It's computed over the types the [profile](#profiles) includes. We'll try this first and see how it goes.
-- There's no `object` top type. Interfaces with no parent stay roots. `object` gets a `cast-from` overload per root instead, see [`any`](#any).
+- Downcasts: every resource with a parent gets one, and the param is the hierarchy root. Upcasts are free with subtyping, so any descendant can be passed. They return `result`, since a failed downcast is expected.
+- There's no `object` top type. Interfaces with no parent stay roots, and each root except `object` gets `<root>-to-object` (see [`any`](#any)). It returns `result` too: the `object` brand check is `instanceof Object`, which fails for cross-realm objects (gap 10).
+- There's no "most specific subtype" cast, because #781 only allows a single result type. Dynamic languages can try downcasts from most- to least-derived to pick a wrapper class.
 
 Without subtyping, there are no implicit upcasts, so every resource with a parent also gets:
 
 ```wit
-resource element {
-  upcast: func() -> node;
-}
+element-to-node: func(value: borrow<element>) -> node;
 ```
 
-- `[method]r.upcast` returns a new host resource value of the parent type holding the same `rep.[[JSValue]]`. It always succeeds, since the value already passed `R`'s brand check, so it returns the parent directly instead of an `option`. Deeper upcasts chain, which bindings can hide (`From<Element> for EventTarget`).
+- The upcast returns the parent directly instead of a `result`, since the value already passed `R`'s brand check, so it can't trap. Deeper upcasts chain, which bindings can hide (`From<Element> for EventTarget`).
 - It targets the parent instead of the root, so passing an `element` to `append-child(borrow<node>)` takes one call.
-- `cast` and `cast-from` need no changes. The root's `cast` is copied into every descendant like other inherited members, and `cast-from`'s root param is reachable through upcasts.
+- Downcasts need no changes, since their root param is reachable through upcasts.
 
 ## `any`
 
-The JS-API has no `any` type. The prelude declares `typedef (object or DOMString or unrestricted double)? JsValue`, and `any` lowers like it, so it follows the [union](#unions-724) rules:
+The JS-API has no `any` type. The prelude declares `typedef (object or DOMString or unrestricted double)? JsValue`, and `any` lowers like it, so it follows the [union](#unions-766) rules:
 
 ```wit
 union js-value { object(borrow<object>), %string(string), %f64(f64) }
@@ -454,42 +446,47 @@ data: get() -> option<js-value-own>;               // result
 ```
 
 - `null` and `undefined` become `none`. `optional any` collapses to the same `option`.
-- Booleans and bigints are left out, because #724 treats them as indistinguishable from numbers. This is fine for `console.log`-style params. As a result type it's worse: a returned boolean traps, so every result that contains `any` (including fields of returned dictionaries) gets an `any-result` warning. A callback `call` result is produced by the guest, so it never traps.
+- Booleans and bigints are left out, because #766 treats them as indistinguishable from numbers. This is fine for `console.log`-style params. As a result type it's worse: a returned boolean traps, so every result that contains `any` (including fields of returned dictionaries) gets an `any-result` warning. A callback `call` result is produced by the guest, so it never traps.
 - WebIDL `object` lowers to the prelude resource `object`. It's not a supertype of other resources. Its brand check is a real object check (`v` is an Object), not `instanceof Object`, so objects from other realms (iframes) convert too. The JS-API needs to special-case this (gap).
 - In overload sets, `any` has every kind, so `f(DOMString)` and `f(any)` conflict.
 
-Without a top type, a guest can't pass an `element` where `any` is expected. With `casts` and `overloads`, `object` gets a `cast-from` overload per hierarchy root (`@overload(event-target) cast-from: static func(value: borrow<event-target>) -> option<object>`). Roots are unrelated, so the overloads are distinguishable, and the object brand check always passes.
+Without a top type, a guest can't pass an `element` where `any` is expected. With `casts`, each hierarchy root gets `<root>-to-object` in `wasm:js/cast` (`event-target-to-object: func(value: borrow<event-target>) -> result<object>`).
 
 ## Promises
 
-The JS-API rejects `async` functions, and the `future<T>` conversion is TODO. Until it lands, the `promises` feature emulates promises with a `promise` resource and callbacks. It needs `callbacks` and `unions`, and without it, members that use promises are dropped.
+The JS-API rejects `async` functions, and the `future<T>` conversion is TODO. Until it lands, the `promises` feature emulates promises with typed promise resources and callbacks. It needs `callbacks` and `unions`, and without it, members that use promises are dropped.
 
 ```wit
 resource promise {
-  then: func(on-fulfilled: option<borrow<callback>>,
-             on-rejected: option<borrow<callback>>) -> result<promise, error>;
+  then: func(on-fulfilled: option<borrow<fulfilled>>,
+             on-rejected: option<borrow<rejected>>) -> result<promise, error>;
 }
-/// Returns a promise for class `fulfilled-response`.
-fetch: func(input: request-info, init: option<request-init>) -> result<promise, error>;
+@external-id("Promise")
+resource promise-response {
+  then: func(on-fulfilled: option<borrow<fulfilled-response>>,
+             on-rejected: option<borrow<rejected>>) -> result<promise, error>;
+}
+fetch: func(input: request-info, init: option<request-init>) -> result<promise-response, error>;
 
-// in `callbacks`
-resource fulfilled-response { constructor(rep: u64); call: func(value: response); }
-resource rejected { constructor(rep: u64); call: func(reason: option<js-value-own>); }
+// in the world's exports (`wasm:js/callbacks` has the matching imports)
+export resource fulfilled-response { constructor(rep: u64); call: func(value: response); }
+export resource rejected { constructor(rep: u64); call: func(reason: option<js-value-own>); }
 ```
 
-- **Resource:** `promise` is the resource for global `Promise`, and `[method]promise.then` is `Promise.prototype.then`. It's emitted only when some kept member uses a promise.
-- **Results:** `Promise<T>` becomes `own<promise>`. `T` is erased from the WIT type, and the generator records the class in a doc comment, the same way as for [callbacks](#callbacks-revised-743).
-- **Typing comes from the callback class.** For every `T` a kept member returns, the generator emits an `on-fulfilled` class `fulfilled-<T>` with `call: func(value: T)`. `T` is lowered like a result, and the name uses the union case label (`fulfilled-string`, `fulfilled-response-list`, `fulfilled-any`). `Promise<undefined>` gets `fulfilled` with `call: func()`. The JS-API converts the resolved value with that signature, so the brand check still runs, just at resolution time. A single `rejected` class takes the reason as `any`, since a reason can be anything.
+- **Resources:** each `Promise<T>` gets a resource `promise-<T>` for global `Promise`, named with the union case label of `T` lowered as a result (`promise-string`, `promise-response-list`, `promise-any`). `promise` is the one for `Promise<undefined>`. The others carry `@external-id("Promise")`, so they all resolve to the same constructor, and `then` is `Promise.prototype.then`. They're emitted only when some kept member uses them.
+- **Results:** `Promise<T>` becomes `own<promise-<T>>`.
+- **Typing comes from the callback class.** `promise-<T>.then` takes the `on-fulfilled` class `fulfilled-<T>`, with `call: func(value: T)`. `T` is lowered like a result. `promise.then` takes `fulfilled`, with `call: func()`. The JS-API converts the resolved value with that signature, so the brand check still runs, just at resolution time. A single `rejected` class takes the reason as `any`, since a reason can be anything.
 - **Conversion failures:** if the resolved value doesn't convert (a boolean in `any`), the JS function throws instead of calling the guest, so the guest's callback never runs. Results that resolve to `any` get the `any-result` warning.
-- **Chaining:** the classes' `call` returns nothing, so the promise `then` returns resolves with `undefined` after the callback runs. That's enough to sequence work, but not to build a promise for a guest value.
-- **Params:** WebIDL converts a `Promise<T>` argument with `PromiseResolve`, so any value works. A param lowers like the union `(Promise or T)`, so `respondWith` takes `union promise-or-response { promise(borrow<promise>), response(borrow<response>) }`. `T` follows the param union rules, and `Promise<undefined>` becomes `option<borrow<promise>>`.
+- **Chaining:** the classes' `call` returns nothing, so the promise `then` returns resolves with `undefined` after the callback runs. That's why `then` returns `promise`, and why any promise use also emits `promise` and `fulfilled`. That's enough to sequence work, but not to build a promise for a guest value.
+- **Params:** WebIDL converts a `Promise<T>` argument with `PromiseResolve`, so any value works. A param lowers like the union `(promise-<T> or T)`, so `respondWith` takes `union promise-response-or-response { promise-response(borrow<promise-response>), response(borrow<response>) }`. `T` follows the param union rules, and `Promise<undefined>` becomes `option<borrow<promise>>`. If `T` can't be lowered as a result, the promise case is dropped.
+- **No conversions:** the promise resources are unrelated types with the same brand, so a `promise-response` can't be passed where a `promise-any` is expected. They aren't in `wasm:js/cast` either.
 - **Bindings:** Rust can wrap this as `impl Future<Output = Result<Response, Error>>`. Each callback wakes a oneshot and polls a local executor, the same pattern as wasm-bindgen-futures. Each `await` costs:
-  - one `callback` creation
+  - one callback creation
   - one `then` import call
   - one JS-to-guest call when the promise settles
 
   That's fine for I/O.
-- **Gap:** `new Promise(executor)` and `Promise.withResolvers` give the guest a `resolve` function it can't call, because the JS-API has no way to invoke a `callback` with typed arguments. Most web APIs only consume promises (`respondWith`, `waitUntil`), so we skip these and wait for `future<T>`.
+- **Gap:** `new Promise(executor)` and `Promise.withResolvers` give the guest a `resolve` function it can't call, because the JS-API has no way to invoke a callback with typed arguments. Most web APIs only consume promises (`respondWith`, `waitUntil`), so we skip these and wait for `future<T>`.
 - Once `future<T>` is specified, it replaces all of this, and `promises` goes away.
 
 ## Profiles
@@ -516,9 +513,9 @@ exclude = ["CanvasRenderingContext2D.drawFocusIfNeeded"]
 - **Closure:** start from the entries' members and follow every type they reference.
   - **Interfaces reached by reference:** these are included as types only, with no members. Without this rule, `Element` alone pulls in `ShadowRoot`, `Attr`, `DOMTokenList`, `NamedNodeMap` and everything they reference.
   - **Parents:** always included, as types only unless listed, so the subtyping chain stays intact.
-  - **Subtypes:** never pulled in automatically. `cast` unions only cover subtypes the profile includes.
+  - **Subtypes:** never pulled in automatically, so downcasts only cover subtypes the profile includes.
   - **Structural types** (dictionaries, enums, unions, typedefs) are included fully, because their fields are part of the value.
-  - **Callback types** add their class to the `callbacks` export.
+  - **Callback types** add their class to `wasm:js/callbacks` and the world's exports.
 - **Composition:** `include` merges other profiles, and `exclude` drops members after the closure. An exclude that leaves a dangling reference is an error, not a silent drop.
 - **Output:** one `wasm:js` package per profile and target global. The tool reports the closure, meaning which entry pulled in which type, so profiles are easy to tune.
 
@@ -545,15 +542,14 @@ Docs: each item gets a `///` comment with the WebIDL name and spec link, from we
 4. No spread for variadics.
 5. `[get]` imports can't bind data properties. This blocks constants (`COLOR_BUFFER_BIT`), `Error.prototype.name` and an error's `message`. This is follow-up 6 in the reference.
 6. Enum strings that aren't labels (`"2d"`, `""`) and record fields that `CamelCase` can't produce have no `external-id` escape hatch.
-7. Resource imports with a missing constructor are LinkErrors (feature testing). Pruning doesn't help with `cast`: its union mentions every subtype, so using `cast` imports all of them. A missing constructor should instead give a resource whose brand check never matches.
-8. Special-cased `cast`/`cast-from`/`upcast` member imports.
-9. #724: union validation must allow subtype-related resource cases, with order deciding.
-10. No way to call a JS function (`callback`) from the guest with typed arguments. This blocks `new Promise`/`withResolvers`.
-11. The `object` resource needs a real object brand check instead of `instanceof Object`, which fails for cross-realm objects.
+7. Resource imports with a missing constructor are LinkErrors (feature testing). A missing constructor should instead give a resource whose brand check never matches.
+8. WIT can't export a bare resource from a world, which #779 needs for callback classes. We use placeholder `export resource` syntax.
+9. No way to call a JS function (a callback) from the guest with typed arguments. This blocks `new Promise`/`withResolvers`.
+10. The `object` resource needs a real object brand check instead of `instanceof Object`, which fails for cross-realm objects.
 
 ## Open questions
 
-1. Callback creation: keep the reentrant constructor call, or have the builtin take a guest-created handle index?
+1. Callback creation: keep the reentrant constructor call, or have the host take a guest-created handle index?
 2. Profiles: is the TOML shape right, and where do curated profiles and overrides live (this repo, or alongside webref data)?
 
-Decided: union validation is relaxed for `cast`; `any` union default; `long long` becomes `f64`; `result` by default plus curated overrides; no `object` top type; placeholder syntax as written; variadics unroll to 4; types reachable from params and results use `own`; enums reachable from results become `string`; callback classes are 1:1 with WebIDL callback types; callback reps are `u64`; promise emulation is the `promises` feature. Profiles live in this repo.
+Decided: casts follow #781, with `<from>-to-<to>` names and no most-specific `cast`; callback classes are top-level exports in placeholder syntax; promises get one resource per fulfilled type; `any` union default; `long long` becomes `f64`; `result` by default plus curated overrides; no `object` top type; placeholder syntax as written; variadics unroll to 4; types reachable from params and results use `own`; enums reachable from results become `string`; callback classes are 1:1 with WebIDL callback types; callback reps are `u64`; promise emulation is the `promises` feature. Profiles live in this repo.

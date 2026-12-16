@@ -10,6 +10,7 @@ interface Event {};
 typedef (Request or USVString) RequestInfo;
 typedef (ArrayBuffer or ArrayBufferView) BufferSource;
 enum Mode { "a", "b" };
+enum Shade { "light", "dark" };
 
 dictionary Options {
   boolean capture;
@@ -32,6 +33,8 @@ interface Unions {
   undefined field(WithUnion w);
   undefined conflict((boolean or long) a);
   undefined enumConflict((Mode or DOMString) a);
+  undefined enumNumeric((Mode or long) a);
+  (Shade or double) resultEnumNumeric();
   undefined droppedCase((DOMString or symbol) a);
   (double or boolean) resultLossy();
   (bigint or double) resultConflict();

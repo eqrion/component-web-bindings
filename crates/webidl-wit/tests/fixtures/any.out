@@ -6,7 +6,7 @@
 package wasm:js;
 
 interface global {
-  use callback.{callback};
+  use callbacks.{event-handler-non-null};
   resource any {
     param: func(a: option<js-value>, b: option<js-value>, c: borrow<object>) -> result<_, error>;
     %result: func() -> result<option<js-value-own>, error>;
@@ -15,10 +15,8 @@ interface global {
     settable: set(value: option<js-value-own>) -> result<_, error>;
     object-result: func() -> result<object, error>;
     message: func(init: message-init) -> result<message-init, error>;
-    /// Returns class `event-handler-non-null`.
-    onclick: get() -> option<callback>;
-    /// `value` expects class `event-handler-non-null`.
-    onclick: set(value: option<callback>) -> result<_, error>;
+    onclick: get() -> option<event-handler-non-null>;
+    onclick: set(value: option<event-handler-non-null>) -> result<_, error>;
     overloaded: func(a: string) -> result<_, error>;
   }
   resource array-buffer {
@@ -37,22 +35,7 @@ interface global {
     message: get() -> string;
   }
   resource event;
-  resource object {
-    @overload(any)
-    cast-from: static func(value: borrow<any>) -> option<object>;
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(event)
-    cast-from: static func(value: borrow<event>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-  }
+  resource object;
   resource uint8-array {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
     buffer: get() -> array-buffer;
@@ -97,18 +80,21 @@ interface console {
   log: func(data1: option<js-value>, data2: option<js-value>, data3: option<js-value>, data4: option<js-value>) -> result<_, error>;
 }
 
-interface callback {
-  resource callback {
-    event-handler-non-null: static func(rep: u64) -> callback;
+interface callbacks {
+  resource event-handler-non-null {
+    constructor(rep: u64);
   }
 }
 
-interface callbacks {
-  use global.{event, js-value-own};
-  resource event-handler-non-null {
-    constructor(rep: u64);
-    call: func(event: event) -> option<js-value-own>;
-  }
+interface cast {
+  use global.{any, array-buffer, data-view, error, event, object, uint8-array, window};
+  any-to-object: func(value: borrow<any>) -> result<object>;
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  event-to-object: func(value: borrow<event>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
 }
 
 world window {
@@ -117,6 +103,11 @@ world window {
   import scope: scope;
   @external-id("wasm:js/global/console")
   import console: console;
-  import callback;
-  export callbacks: callbacks;
+  import callbacks;
+  import cast;
+  use global.{event, js-value-own};
+  export resource event-handler-non-null {
+    constructor(rep: u64);
+    call: func(event: event) -> option<js-value-own>;
+  }
 }

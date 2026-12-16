@@ -25,26 +25,7 @@ interface global {
     %type: set(value: string) -> result<_, error>;
     %use: func(%from: string) -> result<_, error>;
   }
-  resource object {
-    @overload(array-buffer)
-    cast-from: static func(value: borrow<array-buffer>) -> option<object>;
-    @overload(biquad-filter-node)
-    cast-from: static func(value: borrow<biquad-filter-node>) -> option<object>;
-    @overload(data-view)
-    cast-from: static func(value: borrow<data-view>) -> option<object>;
-    @overload(error)
-    cast-from: static func(value: borrow<error>) -> option<object>;
-    @overload(keywords)
-    cast-from: static func(value: borrow<keywords>) -> option<object>;
-    @overload(uint8-array)
-    cast-from: static func(value: borrow<uint8-array>) -> option<object>;
-    @overload(web-GL2-rendering-context)
-    cast-from: static func(value: borrow<web-GL2-rendering-context>) -> option<object>;
-    @overload(window)
-    cast-from: static func(value: borrow<window>) -> option<object>;
-    @overload(XML-http-request)
-    cast-from: static func(value: borrow<XML-http-request>) -> option<object>;
-  }
+  resource object;
   resource uint8-array {
     constructor(buffer: borrow<array-buffer>, byte-offset: option<f64>, length: option<f64>) -> result<uint8-array, error>;
     buffer: get() -> array-buffer;
@@ -71,8 +52,22 @@ interface global {
 interface scope {
 }
 
+interface cast {
+  use global.{XML-http-request, array-buffer, biquad-filter-node, data-view, error, keywords, object, uint8-array, web-GL2-rendering-context, window};
+  array-buffer-to-object: func(value: borrow<array-buffer>) -> result<object>;
+  biquad-filter-node-to-object: func(value: borrow<biquad-filter-node>) -> result<object>;
+  data-view-to-object: func(value: borrow<data-view>) -> result<object>;
+  error-to-object: func(value: borrow<error>) -> result<object>;
+  keywords-to-object: func(value: borrow<keywords>) -> result<object>;
+  uint8-array-to-object: func(value: borrow<uint8-array>) -> result<object>;
+  web-GL2-rendering-context-to-object: func(value: borrow<web-GL2-rendering-context>) -> result<object>;
+  window-to-object: func(value: borrow<window>) -> result<object>;
+  XML-http-request-to-object: func(value: borrow<XML-http-request>) -> result<object>;
+}
+
 world window {
   import global;
   @external-id("wasm:js/global")
   import scope: scope;
+  import cast;
 }

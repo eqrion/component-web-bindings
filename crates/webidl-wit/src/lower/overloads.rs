@@ -174,7 +174,7 @@ impl Lower<'_> {
             },
             params: sig.params,
             result: Some(sig.result),
-            docs: sig.docs,
+            docs: Vec::new(),
         };
         if let Some(suffix) = suffix {
             func.external_id = name.map(Into::into);
